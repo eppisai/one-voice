@@ -63,7 +63,7 @@ public final class MemoryStore {
             for m in Text.all(f.text, "(?:name is|named|called|naam hai|naam|नाम है|नाम)\\s+([A-Za-z\\u0900-\\u097F]{2,})") {
                 if let last = m.split(separator: " ").last { out.insert(String(last).lowercased()) }
             }
-            for m in Text.all(f.text, "(?:sister|brother|mother|father|wife|husband|son|daughter|friend|boss|behen|bhai|beti|beta)\\s+([A-Z][a-z]{2,})") {
+            for m in Text.all(f.text, "(?:sister|brother|mother|father|wife|husband|son|daughter|friend|boss|colleague|neighbour|neighbor|cousin|behen|bhai|beti|beta|dost|saheli|padosi|padosan)\\s+([A-Z][a-z]{2,})") {
                 if let last = m.split(separator: " ").last { out.insert(String(last).lowercased()) }
             }
         }
@@ -93,7 +93,7 @@ public final class MemoryStore {
     // MARK: Saving
 
     static let explicit = "\\b(remember|note (this|that|down)|save (this|that)|yaad rakh(na|o|iye)?|note kar( lo|o)?|dhyan rakh(na)?)\\b|याद रख|नोट कर|रिमेंबर|रिमेम्बर"
-    static let question = "\\?|\\b(tell me|give me|explain|batao|bataiye|bata do|sunao|suna do|samjhao)\\b|बताओ|बताइए|सुनाओ|समझाओ|^\\s*(what|who|where|when|which|how|why|do you|did i|can you|is|are|kya|kaun|kahan|kab|kaise|kitna|kitne|kyun)\\b|\\b(kya|kaun|kahan|kab|kaise|kitna|kitne)\\b|क्या|कौन|कहाँ|कहां|कब|कैसे|कितना|कितने"
+    static let question = "\\?|\\b(tell me|give me|explain|batao|bataiye|bata do|sunao|suna do|samjhao)\\b|बताओ|बताइए|सुनाओ|समझाओ|^\\s*(what|who|where|when|which|how|why|do you|did i|can you|is|are|kya|kaun|kahan|kab|kaise|kitna|kitne|kyun)\\b|\\b(kya|kaun|kahan|kab|kaise|kitna|kitne|kis|kisko|kiska|kiski|kiske)\\b|किस|क्या|कौन|कहाँ|कहां|कब|कैसे|कितना|कितने"
     static let firstPersonFact = "^\\s*(my|i am|i'm|im|i live|i work|i have|i like|i love|i prefer|i was born|i study|i stay|i take|i usually|i always|i normally|i go|i eat|i drink|i use|i wear|i need|i was|i got|i drive|i own|i speak|i play|i walk|i sleep|i wake|i visit|i teach|i don't eat|i do not eat|i don't drink|i can't eat|actually my|actually i|no,? my|mera|meri|mere|main|mai|mujhe|maine|actually mera|actually meri)\\b|^\\s*(मेरा|मेरी|मेरे|मैं|मुझे|मैंने)"
     /// Habits said mid-sentence: "Every night I take…", "roz main dawai leta hoon", "रोज़ मैं दवा लेती हूँ".
     static let habitFact = "\\bi (take|usually|always|normally|eat|drink|wear|go to|use)\\b|\\b(main|mai|mein)\\b.*\\b(leta|leti|lete|jata|jati|jaata|jaati|khata|khati|khaata|khaati|peeta|peeti|pita|piti|rehta|rehti|rahta|rahti|karta|karti|pehenta|pehenti|pehnta|pehnti|chalata|chalati|uthta|uthti|sota|soti)\\s+(hoon|hun|hu|hoo|hu+n)\\b|मैं.*(लेता|लेती|जाता|जाती|खाता|खाती|पीता|पीती|रहता|रहती|करता|करती|पहनता|पहनती|चलाता|चलाती|उठता|उठती|सोता|सोती)\\s*(हूँ|हूं|हू)|\\b(mujhe|muje)\\b.*\\b(allergy|allergic|elarji)\\b|मुझे.*(एलर्जी|ऐलर्जी)"

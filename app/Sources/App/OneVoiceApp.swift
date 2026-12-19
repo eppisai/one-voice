@@ -7,11 +7,14 @@ struct OneVoiceApp: App {
     init() { Glasses.configure() }         // Meta wearables toolkit, once, before anything uses it
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .environmentObject(model)
-                .task { await model.start() }
-                .onOpenURL { model.glasses.handle($0) }   // Meta AI app callbacks (registration, camera permission)
-                .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+            ZStack {
+                ContentView()
+                PocketOverlay()                    // black cover while the phone is in a pocket (Wake.swift)
+            }
+            .environmentObject(model)
+            .task { await model.start() }
+            .onOpenURL { model.glasses.handle($0) }   // Meta AI app callbacks (registration, camera permission)
+            .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         }
     }
 }
@@ -21,6 +24,7 @@ struct ContentView: View {
     @State private var typed = ""
     @State private var showCamera = false
     @State private var showLog = false
+    @State private var showRules = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -62,6 +66,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showCamera) { CameraPicker { m.look($0) }.ignoresSafeArea() }
         .sheet(isPresented: $showLog) { CloudLogView().environmentObject(m) }
+        .sheet(isPresented: $showRules) { RulesView().environmentObject(m) }
         .alert("Saved secret", isPresented: Binding(get: { m.revealText != nil }, set: { if !$0 { m.revealText = nil } })) {
             Button("Hide", role: .cancel) { m.revealText = nil }
         } message: { Text(m.revealText ?? "") }
@@ -79,6 +84,10 @@ struct ContentView: View {
                 Text("One Voice").font(.title2.bold())
                 Spacer()
                 Menu {
+                    Toggle("Wake word (Hey One Voice)", isOn: Binding(get: { m.wake.enabled }, set: { m.wake.enabled = $0 }))
+                    Toggle("Pocket mode", isOn: Binding(get: { m.pocket.on }, set: { m.pocket.set($0) }))
+                    Button("Rules…") { showRules = true }
+                    Divider()
                     Button("New chat (keep memory)") { m.resetChat() }
                     Button("Reload policy.json") { m.reloadPolicy() }
                     Button("Clear memory and vault", role: .destructive) { m.clearAll() }
@@ -87,6 +96,12 @@ struct ContentView: View {
             HStack(spacing: 8) {
                 chip(m.online ? "ONLINE" : "OFFLINE", m.online ? .green : .orange)
                 if let r = m.lastRoute { chip(routeLabel(r), routeColor(r)) }
+                if m.wake.enabled {
+                    Image(systemName: m.wake.state == "listening" || m.wake.state == "heard" ? "ear.fill" : "ear")
+                        .font(.caption.bold())
+                        .foregroundStyle(m.wake.state == "listening" || m.wake.state == "heard" ? Color.green : Color.gray)
+                        .accessibilityLabel("Wake word \(m.wake.state)")
+                }
                 Spacer()
                 Text(String(format: "₹%.3f / ₹1.00", m.totalCost)).font(.subheadline.monospacedDigit().bold())
                     .foregroundStyle(m.totalCost < 1 ? .primary : Color.red)

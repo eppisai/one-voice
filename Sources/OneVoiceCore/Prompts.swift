@@ -60,6 +60,12 @@ public enum Prompts {
         return turn("system", sys) + turn("user", "Previous question: \(previous)\nFollow-up: \(followUp)") + "<|turn>model\n"
     }
 
+    /// The isolated secret check: no history, no tools, a fixed output format. Its output is never spoken or shown.
+    public static func secretCheck(_ sentence: String) -> String {
+        let sys = "You check one sentence a user said to a voice assistant. Decide whether the sentence itself GIVES a secret credential: a PIN, OTP, password or passphrase, passcode, CVV, card number, bank account number, Aadhaar number, or a lock, locker or gate code. A postal PIN code (an Indian area code) is NOT a secret. Asking about secrets in general, without giving one, is NOT giving one. Reply only with JSON: {\"has_secret\": true or false, \"secret_text\": \"the exact words of the secret, or empty\"}"
+        return turn("system", sys) + turn("user", sentence) + "<|turn>model\n"
+    }
+
     /// Strips formatting a small model sometimes adds.
     public static func clean(_ s: String) -> String {
         var t = s.replacingOccurrences(of: "<turn|>", with: "").replacingOccurrences(of: "<|turn>", with: "")
@@ -163,6 +169,11 @@ public enum L {
         pick(l, "I won't send your \(label) online. A strong one is 6 random digits, not a birthday or 1234.",
              "आपका \(label) मैं ऑनलाइन नहीं भेजूँगी। मज़बूत \(label) 6 बेतरतीब अंकों का होता है, जन्मदिन या 1234 नहीं।",
              "Aapka \(label) main online nahi bhejungi. Strong \(label) 6 random digits ka hota hai, birthday ya 1234 nahi.")
+    }
+    public static func neverSendSecret(_ label: String, _ l: ReplyLang) -> String {
+        pick(l, "I'll never send your \(label) online, and you shouldn't share it with anyone, including customer care.",
+             "आपका \(label) मैं कभी ऑनलाइन नहीं भेजूँगी, और इसे किसी से भी, कस्टमर केयर से भी, शेयर मत कीजिए।",
+             "Aapka \(label) main kabhi online nahi bhejungi, aur ise kisi se bhi, customer care se bhi, share mat kijiye.")
     }
     public static func noted(_ l: ReplyLang) -> String { pick(l, "Noted, I'll remember that.", "ठीक है, याद रख लिया।", "Theek hai, yaad rakh liya.") }
     public static func updated(_ l: ReplyLang) -> String {

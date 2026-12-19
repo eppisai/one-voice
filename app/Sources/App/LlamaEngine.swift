@@ -85,6 +85,37 @@ final class LlamaEngine: LocalLLM {
         return text
     }
 
+    /// Output locked to a GBNF grammar, on a fresh context state (the secret check never shares the chat's cache).
+    func complete(prompt: String, maxTokens: Int, grammar: String) async throws -> String {
+        try await withCheckedThrowingContinuation { cont in
+            queue.async {
+                guard let ctx = self.ctx, let vocab = self.vocab else {
+                    cont.resume(throwing: NSError(domain: "llm", code: 3)); return
+                }
+                let chain = llama_sampler_chain_init(llama_sampler_chain_default_params())!
+                if let g = llama_sampler_init_grammar(vocab, grammar, "root") { llama_sampler_chain_add(chain, g) }
+                llama_sampler_chain_add(chain, llama_sampler_init_greedy())
+                defer { llama_sampler_free(chain) }
+                llama_memory_clear(llama_get_memory(ctx), true)
+                self.cached = []                       // the chat prompt will be decoded again next turn
+                do {
+                    let toks = self.tokenize(prompt)
+                    try self.decode(toks)
+                    var out = [UInt8]()
+                    for _ in 0..<maxTokens {
+                        var tok = llama_sampler_sample(chain, ctx, -1)
+                        if llama_vocab_is_eog(vocab, tok) { break }
+                        out += self.piece(tok)
+                        if String(decoding: out, as: UTF8.self).hasSuffix("\"}") { break }
+                        if llama_decode(ctx, llama_batch_get_one(&tok, 1)) != 0 { break }
+                    }
+                    llama_memory_clear(llama_get_memory(ctx), true)
+                    cont.resume(returning: String(decoding: out, as: UTF8.self))
+                } catch { cont.resume(throwing: error) }
+            }
+        }
+    }
+
     private func tokenize(_ text: String) -> [llama_token] {
         let utf8 = Array(text.utf8CString)
         let len = Int32(utf8.count - 1)

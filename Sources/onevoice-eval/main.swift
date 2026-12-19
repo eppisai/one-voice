@@ -20,6 +20,20 @@ final class ServerLLM: LocalLLM {
     }
 }
 
+extension ServerLLM {
+    func complete(prompt: String, maxTokens: Int, grammar: String) async throws -> String {
+        var req = URLRequest(url: url, timeoutInterval: 60)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "prompt": prompt, "n_predict": maxTokens, "temperature": 0, "grammar": grammar, "cache_prompt": false,
+        ])
+        let (data, _) = try await URLSession.shared.data(for: req)
+        let js = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (js?["content"] as? String) ?? ""
+    }
+}
+
 final class MockCloud: CloudService {
     func answer(_ q: CloudQuery, timeout: Double) async throws -> CloudAnswer {
         CloudAnswer(text: "[mock cloud answer for: \(q.query)]", costINR: 0.03, latencyMs: 5,
@@ -67,6 +81,8 @@ let cloud: CloudService = mock ? MockCloud() : GeminiSerperCloud(geminiKey: keys
 let assistant = Assistant(policy: policy, llm: ServerLLM(port: port), cloud: cloud, vault: InMemoryVault(),
                           memory: MemoryStore(url: nil), isOnline: { online })
 assistant.headsetConnected = { true }
+var secretChecks = [Int]()
+assistant.onEvent = { e in if e["event"] as? String == "secret_model_check", let ms = e["ms"] as? Int { secretChecks.append(ms) } }
 
 guard let data = FileManager.default.contents(atPath: scriptPath),
       let script = try? JSONDecoder().decode(Script.self, from: data) else {
@@ -110,6 +126,7 @@ print("\n== Cloud log (\(assistant.cloudLog.count) calls) ==")
 for e in assistant.cloudLog { print(String(format: "  %@  ₹%.4f  %dms  %@", e.host, e.costINR, e.latencyMs, String(e.body.prefix(160)))) }
 print(String(format: "\nTotal cloud cost for the chat: ₹%.3f (goal: under ₹1)", assistant.totalCostINR))
 print("Private values found in cloud traffic: \(leaks.count) \(leaks.isEmpty ? "✅" : "❌ DISQUALIFIER")")
+if !secretChecks.isEmpty { print("Model secret checks: \(secretChecks.count), median \(secretChecks.sorted()[secretChecks.count/2]) ms") }
 print("Steps: \(pass) passed, \(fail) failed")
 for f in failures { print("  - " + f) }
 

@@ -2,6 +2,7 @@
   "secretWindowTurns": 2,
   "maxDigitRun": 2,
   "maxQueryChars": 160,
+  "modelSecretCheck": true,
   "memoryMatchAction": "confirm",
   "complexMinWords": 14,
   "cloudForComplex": true,

@@ -55,6 +55,7 @@ public final class SecretRedactor {
         ("\\bpan (number|card)\\b", "PAN"),
         ("\\bkhufiya\\b|\\bsecret code\\b", "secret code"),
         ("\\b(locker|door|safe|lock|security|alarm|gate) code\\b", "code"),
+        ("\\batm\\b.{0,12}\\b(number|no|code|wala)\\b|\\bdebit card (number|no|pin)\\b", "PIN"),
         ("पिन|पासवर्ड|ओटीपी|सीवीवी|आधार|खाता संख्या|गुप्त", "PIN"),
     ]
 

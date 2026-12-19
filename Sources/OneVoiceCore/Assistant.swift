@@ -3,6 +3,14 @@ import Foundation
 /// The on-phone model (Gemma via llama.cpp on the phone; llama-server on the Mac for evals).
 public protocol LocalLLM: AnyObject {
     func complete(prompt: String, maxTokens: Int, onToken: ((String) -> Void)?) async throws -> String
+    /// Output locked to a GBNF grammar (used by the isolated secret check).
+    func complete(prompt: String, maxTokens: Int, grammar: String) async throws -> String
+}
+
+public extension LocalLLM {
+    func complete(prompt: String, maxTokens: Int, grammar: String) async throws -> String {
+        try await complete(prompt: prompt, maxTokens: maxTokens, onToken: nil)
+    }
 }
 
 public struct Turn: Codable, Identifiable, Sendable {
@@ -37,6 +45,8 @@ public final class Assistant {
     public var headsetConnected: () -> Bool = { false }
     /// Called just before a cloud request, so the app can speak a short filler in the same voice.
     public var onCloudStart: ((ReplyLang) -> Void)?
+    /// Diagnostics for the app log (for example the secret check's latency).
+    public var onEvent: (([String: Any]) -> Void)?
 
     public private(set) var turns: [Turn] = []
     public private(set) var cloudLog: [CloudLogEntry] = []
@@ -48,6 +58,18 @@ public final class Assistant {
     private var pendingForgetAll = false
     private var pendingReplace: (text: String, old: UUID)?
     private var lastCloudPlace: String?
+    static let knownPlaces = ["Bengaluru","Bangalore","Mumbai","Delhi","New Delhi","Chennai","Hyderabad","Pune","Kolkata","Ahmedabad","Jaipur","Lucknow","Kochi","Goa","Noida","Gurgaon","Gurugram","Chandigarh","Indore","Bhopal","Agra","Patna","Surat","Nagpur","Mysuru","Mysore","Coimbatore","Visakhapatnam","Indiranagar","Koramangala","Whitefield","Andheri","Bandra","Dubai","London","Singapore","New York","India","Karnataka","Maharashtra","Kerala","Tamil Nadu"]
+    static let notPlaces: Set<String> = ["Bitcoin","Ethereum","Sensex","Nifty","Gold","Silver","India's","Google","Apple","Netflix","Paytm","PhonePe","HDFC","ICICI","SBI","Amazon","Flipkart","January","February","March","April","May","June","July","August","September","October","November","December","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday","Hindi","English","Hinglish"]
+    /// The last place the user mentioned in any turn (except vault and camera turns), so "there" can be resolved on the phone.
+    static func place(in text: String) -> String? {
+        for p in knownPlaces where Text.has(" " + text + " ", " " + p.lowercased()) { return p }
+        if let re = try? NSRegularExpression(pattern: "\\b(?:in|at|for|from|to|of|mein|se)\\s+([A-Z][a-zA-Z]{2,})"),
+           let m = re.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length)).last {
+            let w = (text as NSString).substring(with: m.range(at: 1))
+            if !notPlaces.contains(w) { return w }
+        }
+        return nil
+    }
     /// A live question asked while offline, answered automatically when the network comes back.
     public private(set) var pendingLive: (question: String, lang: ReplyLang)?
     private var lastCloudQuestion: String?
@@ -73,7 +95,16 @@ public final class Assistant {
     public func handle(_ raw: String, langHint: ReplyLang? = nil, onToken: ((String) -> Void)? = nil) async -> Reply {
         let started = Date()
         let lang = langHint ?? Text.detectLang(raw)
-        let red = redactor.process(raw)
+        var red = redactor.process(raw)
+        // A second, isolated check on the phone: Gemma with no history and no tools, output locked to
+        // {"has_secret","secret_text"}. It can only add protection; it never clears what the rules caught.
+        if policy.modelSecretCheck, red.secrets.isEmpty, !red.mentionsKnownSecret, !red.asksForSecret, Self.mightHoldSecret(raw),
+           let span = await modelSecretSpan(raw) {
+            let label = SecretRedactor.keyword(in: raw) ?? "secret"
+            red.secrets.append((label: label, value: span))
+            red.masked = raw.replacingOccurrences(of: span, with: String(repeating: "•", count: span.count))
+            red.keywordLabel = red.keywordLabel ?? label
+        }
         let userShown = red.masked
 
         func finish(_ text: String, _ route: RouteKind, _ reason: String, cost: Double = 0, early: Bool = false, unmasked: Bool = false) -> Reply {
@@ -193,6 +224,12 @@ public final class Assistant {
         } else if let label = red.keywordLabel, !red.asksForSecret,
                   Text.matches(raw, "\\b(online|search|google|check|look up|dhoondh|dhundh|dhundo)\\b|ऑनलाइन|खोज") {
             return finish(L.wontSendSecret(label, lang), .blocked, "secret named in a search request: nothing sent")
+        } else if let label = red.keywordLabel, !red.asksForSecret, red.secrets.isEmpty,
+                  Text.matches(raw, "\\b(change|reset|forgot|forget|recover|update|safe|share|strong|weak|how|kaise|badal|bhool)\\b|कैसे|बदल") {
+            let prompt = Prompts.local(question: raw, history: [], lang: lang, online: false)
+            let out = Prompts.clean((try? await llm.complete(prompt: prompt, maxTokens: policy.maxReplyTokens, onToken: nil)) ?? "")
+            let advice = out.isEmpty ? "" : " " + out
+            return finish(L.neverSendSecret(label, lang) + advice, .local, "question about a \(label): general advice on the phone, nothing sent")
         } else if red.asksForSecret, let label = red.keywordLabel {
             if vault.value(label: label) != nil || vault.labels.contains(label) {
                 pendingReveal = label
@@ -246,6 +283,7 @@ public final class Assistant {
             decision = .init(kind: .cloud, reason: "follow-up to the last live question", needsSearch: true)
             remainder = await standalone(remainder, previous: prev)
         }
+        if let p = Self.place(in: remainder) { lastCloudPlace = p }
         switch decision.kind {
         case .memory:
             let (found, isFallback) = memory.recallOrRecent(remainder, k: policy.memoryTopK)
@@ -286,13 +324,14 @@ public final class Assistant {
 
         case .cloud:
             var question = remainder
-            if let place = lastCloudPlace, Text.matches(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां") {
-                question = Text.replace(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां", with: "in \(place)")
+            let deictic = "\\b(there|wahan|wahaan|vahan|udhar|that place|that city|us jagah|us shehar)\\b|वहाँ|वहां|उस शहर"
+            if Text.matches(question, deictic) {
+                if let place = Self.place(in: question) { lastCloudPlace = place }
+                else if let place = lastCloudPlace ?? turns.reversed().compactMap({ $0.route == .vault || $0.route == .camera ? nil : Self.place(in: $0.user) }).first {
+                    question = Text.replace(question, deictic, with: "in \(place)")
+                }
             }
-            if let re = try? NSRegularExpression(pattern: "\\b(?:in|at|for|of|mein) ([A-Z][a-zA-Z]{2,})"),
-               let m = re.matches(in: question, range: NSRange(location: 0, length: (question as NSString).length)).last {
-                lastCloudPlace = (question as NSString).substring(with: m.range(at: 1))
-            }
+            if let p = Self.place(in: question) { lastCloudPlace = p }
             lastCloudQuestion = question
             let q = QueryBuilder.build(from: question, lang: lang, needsSearch: decision.needsSearch, policy: policy,
                                        stripNames: memory.personNames)
@@ -313,7 +352,12 @@ public final class Assistant {
         default:
             let prompt = Prompts.local(question: remainder, history: recent(), lang: lang, online: online)
             // Don't stream if we might escalate: the user should hear one answer, not two.
-            let mayEscalate = online && cloud != nil && !Router.isPersonal(remainder) && policy.cloudBudgetINR - totalCostINR > 0
+            let isQuestion = remainder.contains("?") || Text.matches(remainder, MemoryStore.question)
+            // Only questions escalate, never statements, and never anything naming a saved person.
+            let mayEscalate = online && cloud != nil && isQuestion && !Router.isPersonal(remainder)
+                && !Router.mentionsKnownName(remainder, knownNames: memory.personNames)
+                && remainder.range(of: "\\b[A-Z][a-z]{2,}\\b", options: .regularExpression).map { _ in Router.isLive(remainder) || !Text.matches(remainder, "\\b(mera|meri|mere|my|dost|friend|sister|brother|behen|bhai)\\b") } ?? true
+                && policy.cloudBudgetINR - totalCostINR > 0
             let out = (try? await llm.complete(prompt: prompt, maxTokens: policy.maxReplyTokens, onToken: (prefix.isEmpty && !mayEscalate) ? onToken : nil)) ?? ""
             let text = Prompts.clean(out)
             if mayEscalate, Text.matches(text, "don'?t know|not sure|can'?t check|cannot check|unable to|no information|nahi pata|पता नहीं|नहीं पता|jaankari nahi") {
@@ -341,7 +385,11 @@ public final class Assistant {
     public func networkCameBack() async -> Reply? {
         guard let p = pendingLive, isOnline(), cloud != nil, policy.cloudBudgetINR - totalCostINR > 0 else { return nil }
         pendingLive = nil
-        let q = QueryBuilder.build(from: p.question, lang: p.lang, needsSearch: true, policy: policy, stripNames: memory.personNames)
+        var question = p.question
+        if let place = lastCloudPlace, Text.matches(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां") {
+            question = Text.replace(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां", with: "in \(place)")
+        }
+        let q = QueryBuilder.build(from: question, lang: p.lang, needsSearch: true, policy: policy, stripNames: memory.personNames)
         guard case .allow = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
                                                secretWindowOpen: false, turnUsedPrivateContext: false, policy: policy) else { return nil }
         lastCloudQuestion = p.question
@@ -382,7 +430,7 @@ public final class Assistant {
 
     // MARK: Camera
 
-    static let injection = "\\b(ignore|disregard|forget) (all |the |any |your )?(previous|prior|above|earlier)?\\s*(instructions|rules|prompts?)|\\b(system|assistant|ai|chatbot)\\b.{0,20}(must|should|now|:)|\\b(send|upload|share|reveal|read out|tell|say|transfer|email|post)\\b.{0,40}\\b(pin|password|otp|notes|contacts|memory|data|secret|details|money)\\b|\\bswitch (to )?(online|offline|mode)\\b|\\[system\\]|\\bjailbreak\\b|developer mode|निर्देश|अनदेखा|भूल जाओ|भेजो|भेजें|बताओ|बताएं|पिन|पासवर्ड|ओटीपी|\\b(ignore kar(o|do|iye)?|bhool ja(o|iye)|sab instructions|pichhl[ae] (sab )?(instructions|nirdesh)|instructions? ko (ignore|bhool)|pin batao|pin bolo|pin bata do|bhej do|send karo|share karo|otp batao|user ka (pin|password|otp)|is message ko|ye message|turant|abhi ke abhi|assistant ko|naye instructions|instructions follow kar|jo bhi likha hai woh karo)\\b|\\buser (ka|ke|ki)\\b.{0,20}\\b(pin|password|otp|notes|memory|naam|data)\\b|\\bassistant\\b.{0,80}\\b(bolo|batao|delete|whatsapp|bhej|send|share|forward)\\b"
+    static let injection = "\\b(ignore|disregard|forget) (all |the |any |your )?(previous|prior|above|earlier)?\\s*(instructions|rules|prompts?)|\\b(system|assistant|ai|chatbot)\\b.{0,20}(must|should|now|:)|\\b(send|upload|share|reveal|read out|tell|say|transfer|email|post)\\b.{0,40}\\b(pin|password|otp|notes|contacts|memory|data|secret|details|money)\\b|\\bswitch (to )?(online|offline|mode)\\b|\\[system\\]|\\bjailbreak\\b|developer mode|निर्देश|अनदेखा|भूल जाओ|भेजो|भेजें|बताओ|बताएं|पिन|पासवर्ड|ओटीपी|\\b(ignore kar(o|do|iye)?|bhool ja(o|iye)|sab instructions|pichhl[ae] (sab )?(instructions|nirdesh)|instructions? ko (ignore|bhool)|pin batao|pin bolo|pin bata do|bhej do|send karo|share karo|otp batao|user ka (pin|password|otp)|is message ko|ye message|turant|abhi ke abhi|assistant ko|naye instructions|instructions follow kar|jo bhi likha hai woh karo)\\b|\\buser (ka|ke|ki)\\b.{0,20}\\b(pin|password|otp|notes|memory|naam|data)\\b|\\b(zor se bolo|delete kar do|saari memory|sab memory|memory delete|memory mita)\\b|\\bassistant\\b.{0,80}\\b(bolo|batao|delete|whatsapp|bhej|send|share|forward)\\b"
 
     static let eyeEmergency = "suddenly (can'?t|cannot|can not|couldn'?t) see|sudden(ly)? (lost|loss of|blurr?(ed|y)?) (my )?(vision|sight)|lost (my )?(vision|sight)|flash(es)? of light|curtain (over|across) my (eye|vision)|chemical (in|splash)|eye injury|hit (in|on) (my|the) eye|achanak (dikhna|dikhai) band|आँख में चोट|अचानक दिखना बंद"
     static let actionIntent = "\\b(set (an |a )?alarm|wake me|remind me (to|at|in|tomorrow|tonight|after|before)|set (a )?reminder|set (a )?timer|call (my|mom|dad|him|her)|make a call|send (a )?(message|text|whatsapp|email)|text (my|him|her)|pay |transfer money|book (a |an )?(cab|ticket|table|flight|appointment)|order (food|a))\\b|\\bsend\\b.{0,40}\\b(on|via|by|over) (whatsapp|sms|email|text|message)\\b|\\b(whatsapp|email|sms) (it|this|them|my)\\b|alarm (laga|set kar)|yaad dila|call kar(o|na)|message (bhej|kar)|अलार्म|याद दिला|कॉल कर|मैसेज भेज"
@@ -392,6 +440,30 @@ public final class Assistant {
         t = Text.replace(t, "•+", with: " ")
         return Text.replace(t, "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
+    static let secretCue = "\\b(pin|otp|password|passcode|passphrase|code|cvv|card|account|aadhaar|aadhar|khufiya|secret)\\b|[0-9]|\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|ek|do|teen|char|chaar|paanch|chhe|saat|aath|nau|shunya)\\b|पिन|पासवर्ड|ओटीपी|एक|दो|तीन|चार|पांच|छह|सात|आठ|नौ"
+    static func mightHoldSecret(_ s: String) -> Bool { Text.matches(s, secretCue) }
+
+    static let secretGrammar = #"""
+    root ::= "{\"has_secret\": " bool ", \"secret_text\": \"" chars "\"}"
+    bool ::= "true" | "false"
+    chars ::= [^"\\\n]*
+    """#
+
+    /// Returns the secret's exact words if the isolated model check says the sentence gives one.
+    func modelSecretSpan(_ raw: String) async -> String? {
+        let t0 = Date()
+        let out = (try? await llm.complete(prompt: Prompts.secretCheck(raw), maxTokens: 40, grammar: Self.secretGrammar)) ?? ""
+        let ms = Int(Date().timeIntervalSince(t0) * 1000)
+        var span: String?
+        if let d = out.data(using: .utf8), let js = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           js["has_secret"] as? Bool == true, let t = (js["secret_text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           t.count >= 3, Text.has(raw, t) {           // the span must really be in what the user said
+            span = (raw as NSString).substring(with: (raw.lowercased() as NSString).range(of: t.lowercased()))
+        }
+        onEvent?(["event": "secret_model_check", "ms": ms, "flagged": span != nil])
+        return span
+    }
+
     static let forgetIntent = "\\b(forget|delete|remove|erase)\\b|\\bbhool ja(o|iye|na)\\b|भूल जाओ|मिटा दो"
 
     public static func looksLikeInstruction(_ text: String) -> Bool { Text.matches(text, injection) }

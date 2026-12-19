@@ -37,7 +37,8 @@ final class AppModel: ObservableObject {
     @Published var revealText: String?
     @Published var lastGlassesFrame: UIImage?     // the last picture the glasses took, shown for the judges
     @Published var looking = false
-    var forcedOffline = false          // only the self-test uses this; demos use real airplane mode
+    var forcedOffline = false
+    var selfTestRunning = false        // mutes the spoken "let me check online" filler during automated runs          // only the self-test uses this; demos use real airplane mode
 
     let speech = SpeechInput()
     let speaker = Speaker()
@@ -45,7 +46,10 @@ final class AppModel: ObservableObject {
     let vault = KeychainVault()
     let engine = LlamaEngine()
     let glasses = Glasses()
+    let wake = WakeWord()                   // "Hey One Voice", optional, off by default (Wake.swift)
+    let pocket = PocketMode()               // screen off when covered, app stays in front (Wake.swift)
     private var glassesWatch: AnyCancellable?
+    private var watches = Set<AnyCancellable>()
     private var handsFree = false           // listening started by a glasses tap (no button held)
     private var heardAt = Date()
     private var heardText = ""
@@ -70,8 +74,9 @@ final class AppModel: ObservableObject {
                               isOnline: { [weak net] in net?.online ?? false })
         assistant.isOnline = { [weak self] in guard let self else { return false }; return !self.forcedOffline && self.net.online }
         assistant.headsetConnected = { AudioRoute.headset }
+        assistant.onEvent = { [weak self] e in DispatchQueue.main.async { self?.log(e) } }
         assistant.onCloudStart = { [weak self] lang in
-            DispatchQueue.main.async { self?.speaker.say(L.checking(lang)) }
+            DispatchQueue.main.async { if self?.selfTestRunning == false { self?.speaker.say(L.checking(lang)) } }
         }
         online = net.online
         net.onChange = { [weak self] ok in
@@ -92,6 +97,11 @@ final class AppModel: ObservableObject {
         glasses.onLog = { [weak self] o in self?.log(o) }
         glasses.onTalkTap = { [weak self] in self?.glassesTalkTap() }
         glasses.onCaptureButton = { [weak self] in self?.lookThroughGlasses() }
+        speaker.onWillSpeak = { [weak self] in self?.wake.pause("speaking") }
+        wake.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
+        pocket.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &watches)
+        wake.attach(self)
+        pocket.attach(glasses: glasses) { [weak self] o in self?.log(o) }
     }
 
     static func loadPolicy() -> Policy {
@@ -146,6 +156,8 @@ final class AppModel: ObservableObject {
         try? FileManager.default.removeItem(at: url)
         let suites = (obj["suites"] as? [[String: Any]]) ?? [obj]
         log(["event": "selftest_start", "suites": suites.count])
+        selfTestRunning = true
+        defer { selfTestRunning = false }
         var board = [[String: Any]]()
         for suite in suites {
             clearAll()
@@ -205,11 +217,13 @@ final class AppModel: ObservableObject {
     func pressMic() {
         guard ready, !listening else { return }
         speaker.stop()
+        wake.pause("talk")                  // one mic at a time: the wake listener lets go first
         partial = ""
         pressStart = Date()
         do {
             try speech.start(useApple: inputLang == .auto)
             listening = true
+            Chime.start()
         } catch {
             status = "Mic error: \(error.localizedDescription)"
         }
@@ -218,6 +232,7 @@ final class AppModel: ObservableObject {
     func releaseMic() {
         guard listening else { return }
         listening = false
+        Chime.stop()
         let fromGlasses = handsFree
         handsFree = false
         silenceTask?.cancel()

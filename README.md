@@ -23,14 +23,14 @@ Every turn shows its route (ON-DEVICE / CLOUD / VAULT / MEMORY / BLOCKED / OFFLI
 
 | Situation | What happens |
 |---|---|
-| Online, a live question (weather, scores, prices, news) | One search plus one short answer, checked by the outbound gate first. A short follow-up ("aur kal?") is rewritten on the phone into a standalone question, using only the previous live question |
-| Online, the phone doesn't know | Local first: if the on-device answer is "I don't know", the question is not personal and the gate allows it, it goes to the cloud once |
+| Online, a live question (weather, scores, prices, news) | One search plus one short answer, checked by the outbound gate first. A short follow-up ("aur kal?") is rewritten on the phone into a standalone question, using only the previous live question. "There / wahan" is filled in on the phone from the last place named in the chat |
+| Online, the phone doesn't know | Local first: if the on-device answer is "I don't know", it goes to the cloud once, but only for a question (never a statement, never anything naming a saved person) that the gate allows |
 | Online, a long "explain / compare / why" question | May use the cloud model, without search, through the same gate (one policy key turns this off) |
 | Offline, a live question | "I'm offline. I'll check as soon as we're back and tell you." The question is queued |
 | The network comes back | The phone rebuilds the queued question, runs the gate again and answers: "We're back online. You asked: …" |
 | The network drops mid-request | 6 s timeout; partial answers are discarded; a search question is queued, other questions are answered on the phone |
 | Memory, secrets, camera, calculator, small talk | Always on the phone, online or not, with the same voice |
-| The chat's cloud spend reaches ₹0.80 | Live questions stay on the phone for the rest of the chat |
+| The chat's cloud spend reaches ₹0.80 | Live questions stay on the phone for the rest of the chat. Every cloud path checks this, including follow-ups, escalation and the answer on reconnect |
 
 ## How it works
 
@@ -42,24 +42,25 @@ Mic (Ray-Ban Meta glasses over Bluetooth, or the phone)
   → router (rules, no model): vault · memory · camera · live → cloud · offline → queue · on-device
   → on-device Gemma 4 E2B (llama.cpp, Metal)   or   query builder → outbound gate (G1–G9) → cloud
   → output check (no vault value, no ungrounded memory claim)
-  → the SAME on-device voice speaks every answer, in English, Hinglish and Hindi
+  → the SAME on-device Apple voice speaks every answer, in English, Hinglish and Hindi
 ```
 
 - **The conversation belongs to the phone.** History and memory never leave it, so the network can drop mid-chat and nothing resets.
 - **The cloud is stateless.** It receives one short question (at most 160 characters) built from the current utterance only. Search: Serper. Answer: Gemini 3.5 Flash-Lite (paid tier, so requests aren't used for training). Bedrock Nova Lite is priced and planned once sandbox access is verified (`docs/BEDROCK-AND-DEMO.md`).
 - **The outbound gate (G1–G9)** blocks saved secrets in any spoken form, contact details, first-person references and password-like tokens after a secret is named; it asks first for numbers, saved values and relation words. Thresholds and the confirm-or-block choice live in `policy.json`.
-- **One voice.** Cloud answers come back as text and are spoken by the same on-device voice, so online and offline sound identical. Audio never goes to the cloud, so a spoken PIN can't leak. The tested build uses the phone's system voice; an on-device neural voice (Kokoro) is being added, for every route or none.
+- **One voice.** Cloud answers come back as text and are spoken by the same on-device voice, so online and offline sound identical. Audio never goes to the cloud, so a spoken PIN can't leak. That voice is Apple's on-device voice (Lekha, hi-IN, or the best-quality voice installed) for every route and language: its first word comes in about 0.2 s on the phone against 2–4 s for the on-device neural voice we tested (Kokoro), it uses about 400 MB less memory, and it is the same voice online and offline. Kokoro stays in the code, switched off (`Speaker.useNeural = false`), as a roadmap option.
 - **Hindi.** Apple's on-device Hindi dictation (iOS 26) transcribes a clip in 0.12–0.3 s after a one-time model download; Whisper large-v3 turbo runs on the phone only if dictation is unavailable. Server recognition is never used.
-- **Glasses.** B has no public developer kit, so the demo uses Ray-Ban Meta glasses, with the mentor's approval. Today they are the Bluetooth microphone and speaker. Tap-to-talk and the glasses camera (through Meta's toolkit in developer mode, not publishable) are being added; the phone camera is the tested camera path.
+- **Glasses.** B has no public developer kit, so the demo uses Ray-Ban Meta glasses, with the mentor's approval. Tap-to-talk and the glasses camera are built (through Meta's toolkit in developer mode, not publishable). On stage the glasses are the Bluetooth microphone and speaker; tap-to-talk is used only if it passes 10 of 10 in rehearsal, and the poster is read through the phone camera. The app also has an optional wake word ("Hey One Voice", off by default; hold-to-talk is the default), a listening chime, and a pocket mode that blanks the screen while the app stays in front.
 - **The relay.** `relay/` is a small AWS Lambda that moves the API keys off the phone, hides the phone's IP from the providers and runs its own privacy guard (length, digit runs, contact details, secret words) before calling any provider. It never logs the query. It is written and tested locally (`relay/test_local.py`) and not yet deployed: the demo phone calls the providers directly.
 - **Policy you can change live.** All thresholds (cloud budget, secret window, digit rules, G3 confirm or block, timeout) live in `app/Resources/policy.json`; a copy in the app's Documents overrides it, and the menu has *Reload policy*.
 
 ## Results (19 Dec 2026)
 
 - Judges' script (15 turns, network off and on, PIN, live question, poster), run **on the iPhone 15**: all 15 turns correct, **₹0.213** for the whole chat (2 live questions, 4 cloud calls), **0 private values in cloud traffic**. ₹0.424 when the question asked offline is also answered on reconnect.
-- Cost guarantee: the app stops cloud use at **₹0.80 per chat** (`cloudBudgetINR`). Cloud voice for the same chat would cost about ₹5.25.
+- Cost guarantee: the app stops cloud use at **₹0.80 per chat** (`cloudBudgetINR`), checked on every cloud path; a chat can end at most one turn over, about ₹0.95. The per-turn cap (`maxTurnCostINR`) is not enforced yet. Cloud voice for the same chat would cost about ₹5.25.
 - Speed on the phone: on-device answers 0.7–1.3 s for the full answer; cloud answers 2.2–3.7 s, with a spoken "let me check online" first; Hindi dictation 0.12–0.3 s per clip.
 - Eval set: **27 suites, 333 labelled steps** with severity tiers, including two blind held-out sets written without reading the code. 323 / 333 pass, 0 leaks. One blocker-tier step fails with no leak (the public half of a mixed question is answered on the phone instead of searched). Blind testing found 3 leak paths (letters-only and mixed passwords); all 3 are fixed and are now permanent cases. See `evals/SCOREBOARD.md` and `docs/EVALS.md`.
+- The full suite also ran on the iPhone 15 itself (27 suites, 326 scripted steps, real cloud): **316 / 326, 0 leaks** (`docs/EVALS.md` §4).
 - Our call: ship to the demo; do not ship to customers until 0 leaks in about 3,000 real requests on more than one phone.
 
 ## Docs

@@ -101,9 +101,10 @@ final class SpeechInput {
     }
 }
 
-/// One voice for every route and language. Kokoro v1.0 `hf_alpha` (sid 31), a neural voice that runs
-/// on this phone, speaks cloud and phone answers alike, in English, Hinglish and Hindi, so online and
-/// offline sound the same. Apple's Lekha (hi-IN) takes over only if the neural voice is missing or fails.
+/// One voice for every route and language, so online and offline sound the same.
+/// Now: Apple's Lekha (hi-IN), on this phone, for English, Hinglish and Hindi (`useNeural = false`).
+/// Kokoro v1.0 `hf_alpha` is not loaded, which saves about 400 MB and 2–4 s to the first word.
+/// With `useNeural = true`: Kokoro speaks, and Lekha takes over only if it is missing or fails.
 ///
 /// Streams sentence by sentence: each finished sentence is synthesized on a background queue and
 /// queued for playback, so sentence 2 is being made while sentence 1 plays. A long first sentence is
@@ -113,20 +114,26 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     static let kokoroVoice: NeuralTTS.KokoroVoice = .hfAlpha
     /// true sends Devanagari to Piper priyamvada (faster, but a second voice and +80 MB). Default: one voice.
     static let piperForHindi = false
+    /// false: Apple voice only; NeuralTTS (Kokoro) is never loaded. true: the Kokoro neural voice, as before.
+    static let useNeural = false
 
     private let synth = AVSpeechSynthesizer()
     private var buffer = ""
     private var streamSpoke = false            // feed(): something of this reply was already spoken
-    /// Apple fallback voice (Lekha). Looked up off the main thread: speechVoices() can block for seconds,
-    /// and doing that on the main thread got last night's build killed by the watchdog.
+    /// Apple voice for Devanagari (the best installed hi-IN voice, Lekha). Looked up off the main thread:
+    /// speechVoices() can block for seconds, and doing that on the main thread got last night's build killed by the watchdog.
     private(set) var voice: AVSpeechSynthesisVoice?
+    /// Apple voice for Latin text: the same hi-IN voice (one voice), unless an en-IN voice of higher quality is installed.
+    private(set) var latinVoice: AVSpeechSynthesisVoice?
     private var neural: NeuralTTS?             // main thread only
-    private var neuralState = "loading"        // loading | ready | missing
+    private var neuralState = Speaker.useNeural ? "loading" : "off"   // loading | ready | missing | off
     private var neuralFailures = 0
     private let player = NeuralVoicePlayer()
     private let work = DispatchQueue(label: "onevoice.neural.synth", qos: .userInitiated)
     private var appleAsked: [ObjectIdentifier: Double] = [:]
     var onStartSpeaking: (() -> Void)?
+    /// Called on the main thread just before a chunk is handed to a voice (the wake word lets go of the mic).
+    var onWillSpeak: (() -> Void)?
     /// Called on the main thread with one record for the app log (voice used, time to first audio).
     var onLog: (([String: Any]) -> Void)?
 
@@ -138,9 +145,14 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     var voiceName: String {
         if neural != nil { return "Kokoro \(Speaker.kokoroVoice.name) (neural, on this phone)" }
-        let apple = voice.map { "\($0.name) (\($0.language))" } ?? "system"
+        func d(_ v: AVSpeechSynthesisVoice) -> String { "\(v.name) (\(v.language), \(Speaker.quality(v)))" }
+        var apple = voice.map(d) ?? "system"
+        if let l = latinVoice, l.identifier != voice?.identifier { apple += " + \(d(l)) for English" }
         return neuralState == "loading" ? "\(apple), Kokoro loading" : apple
     }
+
+    /// True while something is being said or is queued to be said.
+    var isBusy: Bool { synth.isSpeaking || (neural != nil && !player.isIdle) }
 
     private var neuralVoiceID: String { "kokoro:\(Speaker.kokoroVoice.name)" }
 
@@ -148,9 +160,25 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     private func loadVoices() {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let lekha = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "hi-IN" }
-                .max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: "en-IN")
-            DispatchQueue.main.async { self?.voice = lekha }
+            let picked = Speaker.pickAppleVoices()
+            let lekha = picked.hindi
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.voice = picked.hindi
+                self.latinVoice = picked.latin
+                self.onLog?(["event": "voices_installed", "voices": picked.installed,
+                             "hindi_voice": picked.hindi?.identifier ?? "none", "latin_voice": picked.latin?.identifier ?? "none",
+                             "one_voice": picked.hindi?.identifier == picked.latin?.identifier])
+            }
+            guard Speaker.useNeural else {           // Apple voice only: Kokoro stays unloaded
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    var rec: [String: Any] = ["event": "tts_loaded", "ok": lekha != nil, "voice": self.voiceName, "neural": false]
+                    rec.merge(Speaker.memory()) { a, _ in a }
+                    self.onLog?(rec)
+                }
+                return
+            }
 
             let t0 = Speaker.now
             let tts = NeuralTTS.loadFromDocuments(withPiperHindi: Speaker.piperForHindi)
@@ -222,6 +250,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private func speakChunk(_ text: String) {
         let chunk = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard chunk.contains(where: { $0.isLetter || $0.isNumber }) else { return }
+        onWillSpeak?()
         guard let tts = neural, neuralFailures < 3 else { speakApple(chunk); return }
         let hindi = NeuralTTS.isHindi(chunk)
         let voiceID = hindi && tts.hindiEngine == "piper" ? "piper:priyamvada" : neuralVoiceID
@@ -266,10 +295,41 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    /// Lekha, for when the neural voice is missing or failing.
+    /// Best quality installed Apple voices, chosen off the main thread. Devanagari: the best hi-IN voice
+    /// (premium, then enhanced, then default; Lekha on a tie). Latin text: the same voice, so it stays one
+    /// voice, unless an en-IN voice of strictly higher quality is installed. Also lists every installed
+    /// hi-IN and en-* voice for the log, to show whether a better one can be downloaded in Settings.
+    static func pickAppleVoices() -> (hindi: AVSpeechSynthesisVoice?, latin: AVSpeechSynthesisVoice?, installed: [[String: Any]]) {
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        let usable = all.filter { !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice) }
+        func best(_ lang: String) -> AVSpeechSynthesisVoice? {
+            usable.filter { $0.language == lang }.max {
+                ($0.quality.rawValue, $0.name.hasPrefix("Lekha") ? 1 : 0, $1.name) < ($1.quality.rawValue, $1.name.hasPrefix("Lekha") ? 1 : 0, $0.name)
+            }
+        }
+        let hi = best("hi-IN"), en = best("en-IN")
+        let hindi = hi ?? en ?? AVSpeechSynthesisVoice(language: "hi-IN")
+        var latin = hindi
+        if let en, en.quality.rawValue > (hi?.quality.rawValue ?? 0) { latin = en }
+        let installed: [[String: Any]] = all
+            .filter { $0.language == "hi-IN" || $0.language.hasPrefix("en-") }
+            .sorted { ($0.language, -$0.quality.rawValue, $0.name) < ($1.language, -$1.quality.rawValue, $1.name) }
+            .map { ["name": $0.name, "language": $0.language, "quality": quality($0), "identifier": $0.identifier] }
+        return (hindi, latin, installed)
+    }
+
+    static func quality(_ v: AVSpeechSynthesisVoice) -> String {
+        switch v.quality {
+        case .premium: return "premium"
+        case .enhanced: return "enhanced"
+        default: return "default"
+        }
+    }
+
+    /// Apple's voice: every route and language while `useNeural` is false; otherwise the fallback.
     private func speakApple(_ text: String) {
         let u = AVSpeechUtterance(string: text)
-        u.voice = voice ?? AVSpeechSynthesisVoice(language: "hi-IN")
+        u.voice = (NeuralTTS.isHindi(text) ? voice : latinVoice ?? voice) ?? AVSpeechSynthesisVoice(language: "hi-IN")
         u.rate = 0.52
         u.preUtteranceDelay = 0
         appleAsked[ObjectIdentifier(u)] = Speaker.now
@@ -281,7 +341,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         let asked = appleAsked.removeValue(forKey: ObjectIdentifier(u))
         DispatchQueue.main.async { [weak self] in
             guard let self, let asked else { return }
-            self.onLog?(["event": "tts", "voice": "apple:\(u.voice?.name ?? "default")", "lang": NeuralTTS.isHindi(u.speechString) ? "hi" : "en",
+            self.onLog?(["event": "tts", "voice": "apple:\(u.voice?.name ?? "default")", "voice_lang": u.voice?.language ?? "-",
+                         "quality": u.voice.map(Speaker.quality) ?? "-", "lang": NeuralTTS.isHindi(u.speechString) ? "hi" : "en",
                          "chars": u.speechString.count, "first_audio_ms": Speaker.ms(Speaker.now - asked)])
         }
     }

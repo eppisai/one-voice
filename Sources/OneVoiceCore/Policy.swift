@@ -6,6 +6,7 @@ public struct Policy: Codable, Sendable {
     public var secretWindowTurns = 2          // turns after "PIN"/"OTP" in which any digits are secret
     public var maxDigitRun = 2                // longer digit runs in a cloud query need a check
     public var maxQueryChars = 160
+    public var modelSecretCheck = true        // isolated on-phone model double-check for secrets (adds protection only)
     public var memoryMatchAction = "confirm"  // a saved personal value in a cloud query: "confirm" | "block"
     // Routing
     public var complexMinWords = 14           // long "explain / compare / why" questions may use the cloud
