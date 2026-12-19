@@ -212,14 +212,15 @@ final class WakeListener {
     }
 }
 
-/// The optional wake word, off by default. Runs only while nothing else uses the mic or the speaker:
+/// The wake word, on by default. Runs only while nothing else uses the mic or the speaker:
 /// it lets go when a tap or hold starts, while One Voice thinks or speaks, and comes back 0.8 s after
 /// everything is quiet. Tap-to-talk on the glasses and hold-to-talk on the phone stay the main triggers.
 @MainActor
 final class WakeWord: ObservableObject {
     static let defaultsKey = "onevoice.wakeWord"
 
-    @Published var enabled: Bool = UserDefaults.standard.bool(forKey: WakeWord.defaultsKey) {
+    // On by default (the toggle in the menu still turns it off, and that choice is remembered).
+    @Published var enabled: Bool = (UserDefaults.standard.object(forKey: WakeWord.defaultsKey) as? Bool) ?? true {
         didSet {
             guard enabled != oldValue else { return }
             UserDefaults.standard.set(enabled, forKey: WakeWord.defaultsKey)
