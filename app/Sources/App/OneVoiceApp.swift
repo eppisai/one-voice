@@ -4,11 +4,13 @@ import OneVoiceCore
 @main
 struct OneVoiceApp: App {
     @StateObject private var model = AppModel()
+    init() { Glasses.configure() }         // Meta wearables toolkit, once, before anything uses it
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(model)
                 .task { await model.start() }
+                .onOpenURL { model.glasses.handle($0) }   // Meta AI app callbacks (registration, camera permission)
                 .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         }
     }
@@ -34,7 +36,7 @@ struct ContentView: View {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(m.lines) { line in bubble(line).id(line.id) }
                         if !m.partial.isEmpty { Text(m.partial).foregroundStyle(.secondary).italic().frame(maxWidth: .infinity, alignment: .trailing) }
-                        if m.thinking { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
+                        if m.thinking || m.looking { ProgressView().frame(maxWidth: .infinity, alignment: .leading) }
                     }
                     .padding(.horizontal)
                 }
@@ -52,8 +54,7 @@ struct ContentView: View {
             .padding(.horizontal)
 
             HStack(spacing: 24) {
-                Button { showCamera = true } label: { Label("Look", systemImage: "camera.viewfinder").font(.headline) }
-                    .disabled(!m.ready)
+                lookButton
                 micButton
                 Button { showLog = true } label: { Label("Cloud log", systemImage: "icloud.and.arrow.up").font(.headline) }
             }
@@ -90,8 +91,44 @@ struct ContentView: View {
                 Text(String(format: "₹%.3f / ₹1.00", m.totalCost)).font(.subheadline.monospacedDigit().bold())
                     .foregroundStyle(m.totalCost < 1 ? .primary : Color.red)
             }
+            glassesBar
         }
         .padding(.horizontal).padding(.top, 8)
+    }
+
+    /// Ray-Ban Meta status: connected / not connected, plus a register button when the Meta AI app needs it.
+    var glassesBar: some View {
+        let g = m.glasses
+        return HStack(spacing: 8) {
+            chip(g.connected ? "GLASSES · CONNECTED" : "GLASSES · NOT CONNECTED", g.connected ? .green : .gray)
+            Text(g.connected ? (g.lastEvent.isEmpty ? "double-tap to talk · capture to look" : g.lastEvent) : g.summary)
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            if g.needsRegistration && !g.registered {
+                Button("Register glasses") { g.register() }.font(.caption.bold()).buttonStyle(.bordered)
+            }
+            if let img = m.lastGlassesFrame {
+                Image(uiImage: img).resizable().scaledToFill().frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .accessibilityLabel("Last picture from the glasses")
+            }
+        }
+    }
+
+    /// Look uses the glasses camera when the glasses are connected, the phone camera otherwise.
+    /// Long-press it to pick the phone camera even while the glasses are connected.
+    var lookButton: some View {
+        let viaGlasses = m.glasses.connected
+        return Button {
+            if viaGlasses { m.lookThroughGlasses() } else { showCamera = true }
+        } label: {
+            Label(viaGlasses ? "Look (glasses)" : "Look", systemImage: viaGlasses ? "eyeglasses" : "camera.viewfinder").font(.headline)
+        }
+        .disabled(!m.ready || m.looking)
+        .contextMenu {
+            Button { showCamera = true } label: { Label("Phone camera", systemImage: "camera") }
+            if viaGlasses { Button { m.lookThroughGlasses() } label: { Label("Glasses camera", systemImage: "eyeglasses") } }
+        }
     }
 
     var micButton: some View {

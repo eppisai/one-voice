@@ -9,6 +9,9 @@ packages:
   WhisperKit:
     url: https://github.com/argmaxinc/WhisperKit
     exactVersion: 1.2.0
+  MWDAT:
+    url: https://github.com/meta/meta-wearables-dat-ios
+    exactVersion: 1.2.0
 configFiles:
   Debug: Config/App.xcconfig
   Release: Config/App.xcconfig
@@ -24,8 +27,18 @@ targets:
       - package: OneVoiceCore
       - package: WhisperKit
         product: WhisperKit
+      - package: MWDAT
+        product: MWDATCore
+      - package: MWDAT
+        product: MWDATCamera
+      - package: MWDAT
+        product: MWDATInputs
       - framework: ${LLAMA_XCFRAMEWORK}
         embed: true
+      # Neural voice (sherpa-onnx 1.13.8, Kokoro). vendor/ is gitignored: a local link to the prebuilt sherpa-onnx xcframework.
+      - framework: vendor/SherpaOnnxC.xcframework
+        embed: true
+        codeSign: true
     settings:
       base:
         SWIFT_VERSION: "5.0"
@@ -42,10 +55,25 @@ targets:
         CFBundleVersion: "1"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, bluetooth-central, bluetooth-peripheral, external-accessory]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        NSMicrophoneUsageDescription: One Voice listens only while you hold the button. Speech is recognised on this phone.
+        # Ray-Ban Meta glasses (Meta Wearables Device Access Toolkit). The Bluetooth Classic camera link
+        # works on a free Apple team. Never declare Wi-Fi Aware.
+        UISupportedExternalAccessoryProtocols: [com.meta.ar.wearable]
+        NSBluetoothAlwaysUsageDescription: Connects to your Ray-Ban Meta glasses for taps and the camera.
+        NSBluetoothPeripheralUsageDescription: Connects to your Ray-Ban Meta glasses for taps and the camera.
+        NSLocalNetworkUsageDescription: Lets the phone reach your glasses directly.
+        NSBonjourServices: [_bonjour._tcp]
+        CFBundleURLTypes:
+          - CFBundleURLName: onevoice.glasses
+            CFBundleURLSchemes: [onevoice]
+        MWDAT:
+          AppLinkURLScheme: "onevoice://"
+          MetaAppID: ""
+          ClientToken: ""
+          TeamID: "$(DEVELOPMENT_TEAM)"
+        NSMicrophoneUsageDescription: One Voice listens while you hold the button or after you tap your glasses. Speech is recognised on this phone.
         NSSpeechRecognitionUsageDescription: Speech is recognised on this phone, never on a server.
         NSCameraUsageDescription: The camera reads text such as posters and signs, on this phone.
         NSFaceIDUsageDescription: Face ID protects your saved secrets.

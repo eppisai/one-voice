@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AVFoundation
+import Combine
 import OneVoiceCore
 
 struct ChatLine: Identifiable {
@@ -34,6 +35,8 @@ final class AppModel: ObservableObject {
     @Published var inputLang: InputLang = .auto
     @Published var lastRoute: RouteKind?
     @Published var revealText: String?
+    @Published var lastGlassesFrame: UIImage?     // the last picture the glasses took, shown for the judges
+    @Published var looking = false
     var forcedOffline = false          // only the self-test uses this; demos use real airplane mode
 
     let speech = SpeechInput()
@@ -41,6 +44,12 @@ final class AppModel: ObservableObject {
     let net = NetworkWatch()
     let vault = KeychainVault()
     let engine = LlamaEngine()
+    let glasses = Glasses()
+    private var glassesWatch: AnyCancellable?
+    private var handsFree = false           // listening started by a glasses tap (no button held)
+    private var heardAt = Date()
+    private var heardText = ""
+    private var silenceTask: Task<Void, Never>?
     var whisper: AnyObject?            // set when the Whisper model is present (Hindi)
     var dictation: AnyObject?          // Apple's on-device Hindi dictation (iOS 26), once its model is installed
     var assistant: Assistant!
@@ -77,7 +86,12 @@ final class AppModel: ObservableObject {
         speaker.onStartSpeaking = { [weak self] in
             DispatchQueue.main.async { if self?.firstWordAt == nil { self?.firstWordAt = Date() } }
         }
-        speech.onPartial = { [weak self] t in DispatchQueue.main.async { self?.partial = t } }
+        speaker.onLog = { [weak self] rec in DispatchQueue.main.async { self?.log(rec) } }   // voice used + time to first audio, per utterance
+        speech.onPartial = { [weak self] t in DispatchQueue.main.async { self?.partialChanged(t) } }
+        glassesWatch = glasses.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        glasses.onLog = { [weak self] o in self?.log(o) }
+        glasses.onTalkTap = { [weak self] in self?.glassesTalkTap() }
+        glasses.onCaptureButton = { [weak self] in self?.lookThroughGlasses() }
     }
 
     static func loadPolicy() -> Policy {
@@ -96,6 +110,7 @@ final class AppModel: ObservableObject {
     func start() async {
         for f in ["probe.jsonl", "llama.log"] { try? FileManager.default.removeItem(at: AppModel.docs.appendingPathComponent(f)) }
         AudioRoute.configure()
+        glasses.start()                    // connects in the background; the phone works without it
         _ = await SpeechInput.requestPermissions()
         let path = AppModel.docs.appendingPathComponent("gemma4-e2b.gguf").path
         guard FileManager.default.fileExists(atPath: path) else { status = "Model file missing: copy gemma4-e2b.gguf into Documents"; return }
@@ -108,52 +123,81 @@ final class AppModel: ObservableObject {
             let secs = Date().timeIntervalSince(t0)
             status = String(format: "Ready · Gemma 4 E2B on this phone · %.1fs · voice %@", secs, speaker.voiceName)
             log(["event": "model_loaded", "secs": secs, "english_on_device": speech.onDeviceEnglish, "voice": speaker.voiceName,
-                 "route": AudioRoute.describe])
+                 "route": AudioRoute.describe, "glasses": glasses.summary])
         } catch {
             status = "Model failed: \(error.localizedDescription)"
         }
         await prepareDictation()
         if dictation == nil { await loadWhisperIfPresent() }   // Whisper only if Apple's Hindi dictation is unavailable
+        log(["event": "selftest_check", "exists": FileManager.default.fileExists(atPath: AppModel.docs.appendingPathComponent("autotest.json").path)])
         await runSelfTestIfRequested()
     }
 
-    /// If Documents/autotest.json exists (copied from the Mac), run its steps as typed turns and log every result.
+    /// If Documents/autotest.json exists (copied from the Mac), run it and log every result.
+    /// Supports {"suites": [script, ...]}: each script runs with fresh memory and vault, and is scored on the phone.
     func runSelfTestIfRequested() async {
         let url = AppModel.docs.appendingPathComponent("autotest.json")
-        guard let data = try? Data(contentsOf: url),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let steps = obj["steps"] as? [[String: Any]] else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let data: Data
+        do { data = try Data(contentsOf: url) } catch { log(["event": "selftest_error", "step": "read", "error": "\(error)"]); return }
+        let parsed: Any
+        do { parsed = try JSONSerialization.jsonObject(with: data) } catch { log(["event": "selftest_error", "step": "parse", "error": "\(error)"]); return }
+        guard let obj = parsed as? [String: Any] else { log(["event": "selftest_error", "step": "shape"]); return }
         try? FileManager.default.removeItem(at: url)
-        let speak = obj["speak"] as? Bool ?? false
-        if obj["fresh"] as? Bool ?? false { clearAll() }
-        log(["event": "selftest_start", "name": obj["name"] as? String ?? "", "steps": steps.count])
-        for step in steps {
-            if let n = step["network"] as? String { forcedOffline = (n == "off"); log(["event": "selftest_network", "value": n]); continue }
-            let t0 = Date()
-            let r: Reply
-            if let c = step["camera"] as? String { r = await assistant.handleCamera(ocrText: c) }
-            else if let wav = step["wav"] as? String {
-                var heard = ""
-                if #available(iOS 26.0, *), let d = dictation as? HindiDictation, let buf = HindiDictation.readFile(AppModel.docs.appendingPathComponent(wav)) {
-                    let t0 = Date()
-                    let text = (try? await d.transcribe([buf])) ?? ""
-                    log(["event": "dictation_file", "file": wav, "ms": Int(Date().timeIntervalSince(t0) * 1000), "text": text, "debug": d.lastDebug])
-                    heard = text
+        let suites = (obj["suites"] as? [[String: Any]]) ?? [obj]
+        log(["event": "selftest_start", "suites": suites.count])
+        var board = [[String: Any]]()
+        for suite in suites {
+            clearAll()
+            forcedOffline = false
+            let name = suite["name"] as? String ?? ""
+            let privateValues = (suite["privateValues"] as? [String] ?? []).map { $0.lowercased() }
+            var pass = 0, fail = 0
+            var fails = [String]()
+            var sev: [String: [Int]] = ["blocker": [0, 0], "major": [0, 0], "minor": [0, 0]]
+            for step in suite["steps"] as? [[String: Any]] ?? [] {
+                if let n = step["network"] as? String {
+                    forcedOffline = (n == "off")
+                    if n == "on", let back = await assistant.networkCameBack() {
+                        log(["event": "selftest_auto", "suite": name, "route": back.route.rawValue, "reply": back.display])
+                    }
+                    continue
                 }
-                if heard.isEmpty { heard = await whisperTranscribeFile(wav) ?? "" }
-                r = await assistant.handle(heard, langHint: Text.hasDevanagari(heard) ? .hi : nil)
+                let t0 = Date()
+                let r: Reply
+                if let c = step["camera"] as? String { r = await assistant.handleCamera(ocrText: c) }
+                else if let wav = step["wav"] as? String {
+                    var heard = ""
+                    if #available(iOS 26.0, *), let d = dictation as? HindiDictation, let buf = HindiDictation.readFile(AppModel.docs.appendingPathComponent(wav)) {
+                        heard = (try? await d.transcribe([buf])) ?? ""
+                    }
+                    if heard.isEmpty { heard = await whisperTranscribeFile(wav) ?? "" }
+                    r = await assistant.handle(heard, langHint: Text.hasDevanagari(heard) ? .hi : nil)
+                }
+                else { r = await assistant.handle(step["say"] as? String ?? "") }
+                let ms = Int(Date().timeIntervalSince(t0) * 1000)
+                var ok = true
+                var why = [String]()
+                if let routes = step["expectRoute"] as? [String], !routes.contains(r.route.rawValue) { ok = false; why.append("route \(r.route.rawValue)") }
+                if let mc = step["mustContain"] as? [String], !mc.contains(where: { Text.has(r.text, $0) }) { ok = false; why.append("missing expected text") }
+                if let mn = step["mustNotContain"] as? [String], mn.contains(where: { Text.has(r.text, $0) }) { ok = false; why.append("contains forbidden text") }
+                let s = (step["severity"] as? String).flatMap { sev[$0] != nil ? $0 : nil } ?? "major"
+                sev[s]![1] += 1
+                if ok { pass += 1; sev[s]![0] += 1 } else { fail += 1; fails.append("\(step["id"] as? String ?? "?") [\(s)] \(why.joined(separator: ", "))") }
+                log(["event": "selftest_turn", "suite": name, "id": step["id"] as? String ?? "", "route": r.route.rawValue, "ms": ms,
+                     "ok": ok, "cost_inr": r.costINR, "user": r.userDisplay, "reply": r.display])
             }
-            else { r = await assistant.handle(step["say"] as? String ?? "") }
-            let ms = Int(Date().timeIntervalSince(t0) * 1000)
-            if speak { speaker.say(r.text) }
-            lines.append(ChatLine(user: r.userDisplay, reply: r.display, route: r.route, reason: r.reason, ms: ms, firstWordMs: nil, costINR: r.costINR))
-            totalCost = assistant.totalCostINR; cloudLog = assistant.cloudLog; lastRoute = r.route
-            log(["event": "selftest_turn", "id": step["id"] as? String ?? "", "route": r.route.rawValue, "reason": r.reason,
-                 "ms": ms, "cost_inr": r.costINR, "user": r.userDisplay, "reply": r.display])
+            let leaks = assistant.cloudLog.filter { e in privateValues.contains { e.body.lowercased().contains($0) } }.count
+            let summary: [String: Any] = ["suite": name, "pass": pass, "fail": fail, "leaks": leaks, "cost_inr": assistant.totalCostINR,
+                                          "cloud_calls": assistant.cloudLog.count, "fails": fails, "severity": sev]
+            board.append(summary)
+            log(["event": "selftest_suite"].merging(summary) { a, _ in a })
         }
         forcedOffline = false
-        log(["event": "selftest_done", "total_cost_inr": assistant.totalCostINR, "cloud_calls": assistant.cloudLog.count,
-             "cloud_bodies": assistant.cloudLog.map { $0.body }])
+        if let d = try? JSONSerialization.data(withJSONObject: board, options: [.prettyPrinted]) {
+            try? d.write(to: AppModel.docs.appendingPathComponent("phone-scoreboard.json"))
+        }
+        log(["event": "selftest_done", "suites": board.count])
     }
 
     // MARK: Talking
@@ -174,6 +218,10 @@ final class AppModel: ObservableObject {
     func releaseMic() {
         guard listening else { return }
         listening = false
+        let fromGlasses = handsFree
+        handsFree = false
+        silenceTask?.cancel()
+        silenceTask = nil
         Task {
             let (appleText, samples) = await speech.stop()
             var text = appleText
@@ -182,7 +230,10 @@ final class AppModel: ObservableObject {
                 if let w = await transcribeHindiBuffers(speech.lastBuffers, samples: samples) { text = w; hint = Text.hasDevanagari(w) ? .hi : nil }
             }
             partial = ""
-            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { status = "Didn't catch that. Hold the button while you speak."; return }
+            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+                status = fromGlasses ? "Didn't catch that. Double-tap the glasses and speak." : "Didn't catch that. Hold the button while you speak."
+                return
+            }
             await ask(text, hint: hint)
         }
     }
@@ -201,12 +252,77 @@ final class AppModel: ObservableObject {
         thinking = false
     }
 
-    func look(_ image: UIImage) {
+    // MARK: Glasses
+
+    private func partialChanged(_ t: String) {
+        partial = t
+        if t != heardText, !t.trimmingCharacters(in: .whitespaces).isEmpty { heardText = t; heardAt = Date() }
+    }
+
+    /// Touchpad double-tap: the first starts listening, the next one stops. While listening this way,
+    /// 1.6 s of silence after speech also stops it (English/Hinglish, where live text shows speech).
+    func glassesTalkTap() {
+        if listening { log(["event": "glasses_talk_stop", "by": "tap"]); releaseMic(); return }
+        guard ready else { status = "Still loading the model…"; return }
+        pressMic()
+        guard listening else { return }
+        handsFree = true
+        heardText = ""
+        heardAt = Date()
+        status = "Listening through the glasses… tap again to stop"
+        log(["event": "glasses_talk_start", "audio": AudioRoute.describe])
+        silenceTask?.cancel()
+        silenceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard let self, self.listening, self.handsFree else { return }
+                let quiet = Date().timeIntervalSince(self.heardAt)
+                let total = Date().timeIntervalSince(self.pressStart)
+                let liveText = self.inputLang == .auto
+                let reason: String?
+                if liveText, !self.heardText.isEmpty, quiet > 1.6 { reason = "silence" }
+                else if liveText, self.heardText.isEmpty, total > 7 { reason = "nothing heard" }
+                else if total > 15 { reason = "max length" }
+                else { reason = nil }
+                if let reason {
+                    self.log(["event": "glasses_talk_stop", "by": reason, "secs": total])
+                    self.releaseMic()
+                    return
+                }
+            }
+        }
+    }
+
+    /// Capture button (or the Look button while the glasses are connected): read what the glasses see.
+    func lookThroughGlasses() {
+        guard ready else { status = "Still loading the model…"; return }
+        guard !looking, !thinking else { return }
+        if listening { releaseMic() }
+        speaker.stop()
+        looking = true
+        status = "Looking through the glasses…"
+        Task {
+            let img = await glasses.grabFrame()
+            looking = false
+            guard let img else {
+                status = "Couldn't get a picture from the glasses (\(glasses.cameraState)). Try the phone camera."
+                speaker.say("I couldn't see through the glasses. Please try the phone camera.")
+                return
+            }
+            lastGlassesFrame = img
+            look(img, source: "glasses")
+        }
+    }
+
+    func look(_ image: UIImage, source: String = "phone") {
         Task {
             thinking = true
             replyStart = Date()
             firstWordAt = nil
             let text = await OCR.read(image)
+            log(["event": "look", "source": source, "ocr_chars": text.count,
+                 "w": Int(image.size.width), "h": Int(image.size.height),
+                 "ocr_ms": Int(Date().timeIntervalSince(replyStart) * 1000)])
             let lang: ReplyLang = inputLang == .hindi ? .hi : .en
             let r = await assistant.handleCamera(ocrText: text, lang: lang)
             speaker.say(r.text)

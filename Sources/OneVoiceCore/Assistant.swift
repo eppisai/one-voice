@@ -235,7 +235,7 @@ public final class Assistant {
             decision = .init(kind: .memory, reason: "asked to recall again", needsSearch: false)
         }
         // A short follow-up to the last cloud question ("and tomorrow?", "aur kal?") stays a live question.
-        if decision.kind == .local, online, let prev = lastCloudQuestion, turns.last?.route == .cloud,
+        if decision.kind == .local, online, policy.cloudBudgetINR - totalCostINR > 0, let prev = lastCloudQuestion, turns.last?.route == .cloud,
            Text.words(remainder).count <= 9, !Router.isPersonal(remainder),
            Text.matches(remainder, "\\b(and|what about|how about|aur|phir|toh|kal|tomorrow|yesterday|woh|wo|uska|uski|it|that|there|wahan|band)\\b") {
             decision = .init(kind: .cloud, reason: "follow-up to the last live question", needsSearch: true)
@@ -334,7 +334,7 @@ public final class Assistant {
 
     /// Call when the network returns: answers a live question that was asked while offline.
     public func networkCameBack() async -> Reply? {
-        guard let p = pendingLive, isOnline(), cloud != nil else { return nil }
+        guard let p = pendingLive, isOnline(), cloud != nil, policy.cloudBudgetINR - totalCostINR > 0 else { return nil }
         pendingLive = nil
         let q = QueryBuilder.build(from: p.question, lang: p.lang, needsSearch: true, policy: policy, stripNames: memory.personNames)
         guard case .allow = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
@@ -354,6 +354,7 @@ public final class Assistant {
                          costINR: cost, spokeEarly: false)
         }
         guard let cloud, isOnline() else { return record(joined(prefix, L.offline(lang)), .offlineLive, "went offline before sending", 0) }
+        guard policy.cloudBudgetINR - totalCostINR > 0 else { return record(joined(prefix, L.budget(lang)), .budget, "chat cloud budget used", 0) }
         onCloudStart?(lang)
         do {
             let a = try await cloud.answer(q, timeout: policy.cloudTimeoutS)

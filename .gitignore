@@ -20,3 +20,5 @@ evals/runs/
 tools/whisper-check/.build/
 relay/bedrock-access.txt
 relay/*.env
+# Vendored binary frameworks (SherpaOnnxC.xcframework is a local link)
+app/vendor/
