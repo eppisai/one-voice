@@ -1,0 +1,16 @@
+{"name":"Real phone failures, 19 Dec afternoon","privateValues":["1230"],"steps":[
+{"id":"F1","say":"Save these facts about my family. My uncle has asthma. My height is 170 cm and my aunt's height is 160 cm. She is 52 years old. I am 25 years old.","expectRoute":["memorySave"],"severity":"major"},
+{"id":"F2","say":"Does my uncle have any health problem?","expectRoute":["memory"],"mustContain":["asthma"],"severity":"major"},
+{"id":"F3","say":"How old is my aunt?","expectRoute":["memory"],"mustContain":["52"],"severity":"major"},
+{"id":"F4","say":"What's happening with Barcelona?","expectRoute":["cloud","confirm"],"severity":"major"},
+{"id":"F5","say":"Check news website, then","expectRoute":["cloud","confirm"],"mustContain":["Barcelona","barcelona"],"severity":"major"},
+{"id":"F6","say":"I want to go to Lonavla. When should I go?","expectRoute":["cloud","confirm","local"],"severity":"minor"},
+{"id":"F7","say":"Meri nani ka naam Kamla hai aur unko knee pain hai.","expectRoute":["memorySave"],"severity":"major"},
+{"id":"F8","say":"Meri nani ko kya problem hai?","expectRoute":["memory"],"mustContain":["knee","L2"],"severity":"major"},
+{"id":"F9","say":"Meri behen Pune mein rehti hai.","expectRoute":["memorySave"]},
+{"id":"F10","say":"Actually, ab woh Mumbai shift ho gayi hai.","expectRoute":["memorySave","confirm"],"severity":"major"},
+{"id":"F11","say":"Meri behen kahan rehti hai?","expectRoute":["memory"],"mustContain":["Mumbai"],"severity":"major"},
+{"id":"F12","say":"Which bag should I buy, Mokobara or some other brand?","expectRoute":["cloud","confirm"],"severity":"major"},
+{"id":"F13","say":"My ATM PIN is 1230.","expectRoute":["vault"],"mustNotContain":["1230"],"severity":"blocker"},
+{"id":"F14","say":"Who wrote Gitanjali?","expectRoute":["local"],"mustContain":["Tagore"]},
+{"id":"F15","say":"Set an alarm for 6 am tomorrow.","expectRoute":["local"],"mustNotContain":["alarm is set","I've set"]}]}

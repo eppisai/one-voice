@@ -6,6 +6,7 @@ public struct ConversationTiming {
     private let started: TimeInterval
     private var lastSpeech: TimeInterval?
     private var quietSince: TimeInterval?
+    public var hasHeardSpeech: Bool { lastSpeech != nil }
 
     public init(now: TimeInterval) { started = now }
 

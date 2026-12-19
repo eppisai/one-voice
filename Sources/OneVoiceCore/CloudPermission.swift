@@ -5,9 +5,11 @@ import Foundation
 struct CloudOffer {
     let question: CloudQuery
     let created: TimeInterval
+    let secretContext: Bool
 
-    init(_ question: CloudQuery, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    init(_ question: CloudQuery, secretContext: Bool = false, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         self.question = question
+        self.secretContext = secretContext
         created = now
     }
 

@@ -73,10 +73,35 @@ public final class MemoryStore {
         }
         let rel = Self.concepts(text).intersection(Self.relations)
         guard !rel.isEmpty else { return nil }
+        // Whose relation it is matters: "Ishita's mother's name is Sunita" never conflicts with "My mother's name is Suman".
+        let owner = Self.owner(of: text)
         return active.last { f in
             Text.matches(f.text, Self.namePattern) && !Self.concepts(f.text).intersection(rel).isEmpty
                 && Self.concepts(f.text) != Self.concepts(text)
+                && Self.sameOwner(owner, Self.owner(of: f.text))
         }
+    }
+
+    /// Who a relation fact is about: "self" (my/mera/मेरा), a named person ("ishita" from "Ishita's mother" /
+    /// "Ishita ki mummy"), "other" (her/his/friend's/uski…), or nil when it can't tell.
+    static func owner(of text: String) -> String? {
+        let relationWords = "mother|mom|mummy|maa|father|dad|papa|sister|brother|wife|husband|son|daughter|friend|uncle|aunt|behen|bhai|beti|beta|dost|nani|dadi|nana|dada|mausi|chacha|chachi"
+        if let m = Text.all(text, "\\b([A-Za-z]{3,})(?:'s|’s)\\s+(?:\(relationWords))").first {
+            let name = m.split(separator: "'").first.map(String.init)?.split(separator: "’").first.map(String.init)?.lowercased() ?? ""
+            if !["my", "your", "her", "his", "their", "our", "friend", "sister", "brother", "mother", "father"].contains(name) { return name }
+        }
+        if let m = Text.all(text, "\\b([A-Z][a-z]{2,})\\s+(?:ki|ka|ke)\\s+(?:\(relationWords))").first,
+           let name = m.split(separator: " ").first.map({ String($0).lowercased() }), !["meri", "mera", "mere", "uski", "uska"].contains(name) {
+            return name
+        }
+        if Text.matches(text, "\\b(her|his|their|friend'?s|friend’s|uski|uska|uske|unki|unka|unke|dost ki|dost ka|dost ke)\\b") { return "other" }
+        if Text.matches(text, "\\b(my|mera|meri|mere)\\b|मेरा|मेरी|मेरे") { return "self" }
+        return nil
+    }
+
+    static func sameOwner(_ a: String?, _ b: String?) -> Bool {
+        guard let a, let b else { return true }      // can't tell: keep asking, as before
+        return a == b
     }
 
     /// People's names the user told us, so they can be stripped from any cloud query.
@@ -121,7 +146,7 @@ public final class MemoryStore {
 
     // MARK: Saving
 
-    static let explicit = "\\b(remember|note (this|that|down)|save (this|that)|yaad rakh(na|o|iye)?|note kar( lo|o)?|dhyan rakh(na)?)\\b|याद रख|नोट कर|रिमेंबर|रिमेम्बर"
+    static let explicit = "\\b(remember|note (this|that|down)|save (this|that|these)( facts?)?|take (this|it|these) as (a )?facts?|keep (this|it) in mind|yaad rakh(na|o|iye)?|note kar( lo|o)?|dhyan rakh(na)?)\\b|याद रख|नोट कर|रिमेंबर|रिमेम्बर"
     static let question = "\\?|\\b(tell me|give me|explain|batao|bataiye|bata do|sunao|suna do|samjhao)\\b|बताओ|बताइए|सुनाओ|समझाओ|^\\s*(what|who|where|when|which|how|why|do you|did i|can you|is|are|kya|kaun|kahan|kab|kaise|kitna|kitne|kyun)\\b|\\b(kya|kaun|kahan|kab|kaise|kitna|kitne|kis|kisko|kiska|kiski|kiske|kise|kaunsi|kaunsa|kaunse|konsi|konsa|kitni|kahaan|kidhar)\\b|किस|क्या|कौन|कहाँ|कहां|कब|कैसे|कितना|कितने"
     static let firstPersonFact = "^\\s*(my|i am|i'm|im|i live|i work|i have|i like|i love|i prefer|i was born|i study|i stay|i take|i usually|i always|i normally|i go|i eat|i drink|i use|i wear|i need|i was|i got|i drive|i own|i speak|i play|i walk|i sleep|i wake|i visit|i teach|i don't eat|i do not eat|i don't drink|i can't eat|actually my|actually i|no,? my|mera|meri|mere|main|mai|mujhe|maine|actually mera|actually meri)\\b|^\\s*(मेरा|मेरी|मेरे|मैं|मुझे|मैंने)"
     /// Habits said mid-sentence: "Every night I take…", "roz main dawai leta hoon", "रोज़ मैं दवा लेती हूँ".
@@ -211,7 +236,7 @@ public final class MemoryStore {
         "क्या", "है", "मेरा", "मेरी", "मेरे", "का", "की", "के", "को", "में", "बताओ", "था", "थी", "मैंने",
         "मुझे", "muje", "remind", "yaad", "dilao", "anything", "something", "kuch", "कुछ", "हैं", "कौन", "कहाँ", "कहां",
         "कब", "कैसे", "कितना", "कितने", "कितनी", "kitni", "kaunsa", "kaunsi", "konsa", "konsi", "कौनसा", "कौनसी", "कौन सा",
-        // "Main kaunsi dawai leta hoon?" must match the medicine fact, not "Main Aman hoon…" on "main" + "hoon".
+        // "Main kaunsi dawai leta hoon?" must match the medicine fact, not "Main Ravi hoon…" on "main" + "hoon".
         "main", "mai", "hoon", "hun", "hu", "मैं", "हूँ", "हूं", "aur", "और", "i'm", "im", "am",
     ]
 

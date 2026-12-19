@@ -178,7 +178,7 @@ final class WakeListener {
             command = t
             onPartial?(command)
             silenceTimer?.invalidate()
-            silenceTimer = WakeListener.timer(2.0) { [weak self] in self?.finish() }
+            silenceTimer = WakeListener.timer(WakeListener.pauseAllowed(command)) { [weak self] in self?.finish() }
             return
         }
         if !armed {
@@ -191,7 +191,23 @@ final class WakeListener {
         command = m.command
         onPartial?(command)
         silenceTimer?.invalidate()
-        silenceTimer = WakeListener.timer(command.isEmpty ? 4.0 : 2.0) { [weak self] in self?.finish() }
+        silenceTimer = WakeListener.timer(WakeListener.pauseAllowed(command)) { [weak self] in self?.finish() }
+    }
+
+    /// How long a pause may last before the command is taken as finished. People pause after the wake word and mid-
+    /// sentence ("Hey One Voice… how is my day looking today?"), and the recogniser's partials arrive in bursts, so
+    /// 2 s cut questions off. Nothing said yet: 5 s. A sentence that stops on a word that can't end one ("and", "my",
+    /// "how", "aur", "ki"…): 4 s. Otherwise 2.8 s.
+    static func pauseAllowed(_ command: String) -> TimeInterval {
+        let t = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return 5.0 }
+        let last = t.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).last.map(String.init) ?? ""
+        let unfinished: Set<String> = ["and", "or", "but", "the", "a", "an", "my", "your", "is", "are", "was", "to", "of", "for", "in", "on",
+                                       "at", "with", "how", "what", "when", "where", "which", "who", "why", "about", "like", "so", "then",
+                                       "aur", "ya", "ki", "ka", "ke", "ko", "se", "mein", "par", "kya", "kab", "kahan", "kaise", "kaun",
+                                       "mera", "meri", "mere", "toh", "phir", "और", "या", "की", "का", "के", "को", "से", "में", "क्या"]
+        if unfinished.contains(last) || t.hasSuffix(",") { return 4.0 }
+        return 2.8
     }
 
     /// A main-run-loop timer that also fires while the chat is being scrolled.

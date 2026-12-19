@@ -15,7 +15,7 @@ public enum VoiceCredentialGuard {
         let chosen = Reading(selected)
         let others = Set([en, Romanize.latin(hi)]).subtracting(["", selected, Romanize.latin(selected)]).map(Reading.init)
         // Only the chosen reading's own uncertainty asks for a retry, unless another, certain reading carries the same
-        // value. A discarded recogniser that merely formats the number differently ("11:40", "ग्यारह चालीस" for 1140)
+        // value. A discarded recogniser that merely formats the number differently ("12:30", "बारह तीस" for 1230)
         // must not veto a clean, confident read.
         if chosen.uncertain {
             let corroborated = chosen.value.map { v in others.contains { !$0.uncertain && $0.value == v } } ?? false

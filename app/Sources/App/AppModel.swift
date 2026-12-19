@@ -54,7 +54,12 @@ final class AppModel: ObservableObject {
     private var responseID = UUID()
     private var muted = false
     private var reconnect: Task<Void, Never>?
-    private var reconnectDue = false
+    private var restoredWhileBusy = false
+    @Published private(set) var pendingSearchCount = 0
+    @Published private(set) var checkingQueuedSearch = false
+    @Published private(set) var waitingForPermission = false
+    @Published private(set) var waitingToRetry = false
+    @Published private(set) var needsNewConnection = false
     @Published private(set) var queuedText: [String] = []
     @Published private var sendingText = false
     var canType: Bool { canStart || sendingText }
@@ -108,23 +113,11 @@ final class AppModel: ObservableObject {
         online = net.online
         net.onChange = { [weak self] ok in
             guard let self else { return }
+            if ok && !self.online { self.restoredWhileBusy = true }
             self.online = ok
             self.log(["event": "network", "online": ok])
-            self.reconnect?.cancel()
-            self.reconnectDue = ok && (self.assistant.pendingLive != nil || self.thinking)
-            if self.reconnectDue {
-                self.reconnect = Task { @MainActor [weak self] in
-                    while !Task.isCancelled, let self, self.online, self.reconnectDue {
-                        if self.canStart, !self.speaker.isBusy, UIApplication.shared.applicationState == .active {
-                            if !self.assistant.awaitingConfirmation {
-                                await self.answerPendingQuestion()
-                                return
-                            }
-                        }
-                        try? await Task.sleep(nanoseconds: 300_000_000)
-                    }
-                }
-            }
+            // Duplicate path notifications must never interrupt an in-flight lookup.
+            if !self.thinking { self.refreshSearchQueue() }
         }
         speaker.onStartSpeaking = { [weak self] in
             DispatchQueue.main.async { if self?.firstWordAt == nil { self?.firstWordAt = Date() } }
@@ -143,18 +136,20 @@ final class AppModel: ObservableObject {
         let center = NotificationCenter.default
         center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self, self.conversationActive, self.activeOutput != self.output else { return }
-            self.endConversation("Audio output changed. Conversation ended.")
+            self.endConversation("Audio output changed. Conversation ended.", keepSearches: true)
         }.store(in: &watches)
         center.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in
             self?.hideSecret()
+        }.store(in: &watches)
+        center.publisher(for: UIApplication.didBecomeActiveNotification).sink { [weak self] _ in
+            guard let self, !self.thinking else { return }
+            self.refreshSearchQueue()
         }.store(in: &watches)
         for event in [UIApplication.didEnterBackgroundNotification, AVAudioSession.interruptionNotification] {
             center.publisher(for: event).receive(on: DispatchQueue.main).sink { [weak self] _ in
                 guard let self else { return }
                 if event == AVAudioSession.interruptionNotification { self.reactivateAudio = true }
                 self.queuedText.removeAll()
-                self.reconnect?.cancel()
-                self.reconnectDue = false
                 self.cancelCapture("Listening stopped.")
             }.store(in: &watches)
         }
@@ -342,15 +337,15 @@ final class AppModel: ObservableObject {
         listenHandsFree()
     }
 
-    func endConversation(_ message: String = "Conversation ended. Your chat is still here.") {
+    func endConversation(_ message: String = "Conversation ended. Your chat is still here.", keepSearches: Bool = false) {
         guard conversationActive else { return }
         session = nil
-        reconnect?.cancel()
-        reconnectDue = false
         muted = true
         responseID = UUID()
         speaker.stop()
-        assistant.cancelPendingActions()
+        if keepSearches { assistant.cancelConfirmations() }
+        else { assistant.cancelPendingActions() }
+        refreshSearchQueue()
         cancelCapture(message)
         log(["event": "conversation_end"])
     }
@@ -361,7 +356,7 @@ final class AppModel: ObservableObject {
     }
 
     private func cancelCapture(_ message: String) {
-        if conversationActive { endConversation(message); return }
+        if conversationActive { endConversation(message, keepSearches: true); return }
         silenceTask?.cancel()
         silenceTask = nil
         captureID = UUID()
@@ -370,7 +365,7 @@ final class AppModel: ObservableObject {
         transcriptionTask = nil
         if transcribing {
             log(["event": "asr_cancel", "stage": transcriptionStage])
-            assistant.cancelPendingActions()
+            assistant.cancelConfirmations()
         }
         if listening || transcribing { speech.discard() }
         transcribing = false
@@ -390,7 +385,7 @@ final class AppModel: ObservableObject {
     private var reactivateAudio = false
 
     private func openMic() {
-        guard UIApplication.shared.applicationState == .active else { endConversation(); return }
+        guard UIApplication.shared.applicationState == .active else { endConversation(keepSearches: true); return }
         speaker.stop()
         if reactivateAudio {
             AudioRoute.configure()
@@ -410,7 +405,7 @@ final class AppModel: ObservableObject {
                  "input": AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue ?? "none"])
             Chime.start()
         } catch {
-            endConversation()
+            endConversation(keepSearches: true)
             status = "Mic error: \(error.localizedDescription)"
         }
     }
@@ -486,7 +481,7 @@ final class AppModel: ObservableObject {
                 log(["event": "asr_retry"])
                 speaker.say(status)
             } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                endConversation()
+                endConversation(keepSearches: true)
                 status = fromGlasses ? "Didn't catch that. Tap to try again." : "Didn't catch that. Hold the button while you speak."
                 return
             }
@@ -496,37 +491,89 @@ final class AppModel: ObservableObject {
             }
             guard let current, session == current else { return }
             if revealed != nil { endConversation(); return }
+            await resumeConversation(current)
+        }
+    }
+
+    private func resumeConversation(_ current: UUID) async {
+        while session == current, !Task.isCancelled {
             status = "Conversation on · wait for the listening tone"
-            while session == current {
-                speaker.recoverDroppedUtterance()
-                if timer.readyToListen(now: now, speaking: speaker.isBusy) {
-                    if reconnectDue, online, !assistant.awaitingConfirmation {
-                        await answerPendingQuestion()
-                        timer = ConversationTiming(now: now)
-                        continue
-                    }
-                    listenHandsFree()
-                    return
+            speaker.recoverDroppedUtterance()
+            if timer.readyToListen(now: now, speaking: speaker.isBusy) {
+                if readyForSearch {
+                    await answerPendingQuestion()
+                    timer = ConversationTiming(now: now)
+                    continue
                 }
-                try? await Task.sleep(nanoseconds: 100_000_000)
+                listenHandsFree()
+                return
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+
+    private var readyForSearch: Bool {
+        online && net.online && !thinking && !checkingQueuedSearch && !transcribing &&
+        !speaker.isBusy && revealed == nil && UIApplication.shared.applicationState == .active &&
+        assistant.cloud != nil && assistant.canReplayLookup
+    }
+
+    /// The conversation loop owns the gaps between spoken turns. Otherwise one
+    /// worker drains this chat's queue, yielding to dictation, approval and playback.
+    private func refreshSearchQueue() {
+        if restoredWhileBusy && online {
+            assistant.connectionRestored()
+            restoredWhileBusy = false
+        }
+        pendingSearchCount = assistant.pendingLiveCount
+        waitingForPermission = assistant.awaitingConfirmation
+        waitingToRetry = assistant.waitingToRetry
+        needsNewConnection = assistant.needsNewConnection
+        guard pendingSearchCount > 0, online, reconnect == nil, !selfTestRunning,
+              UIApplication.shared.applicationState == .active else { return }
+        reconnect = Task { @MainActor [weak self] in
+            defer { self?.reconnect = nil }
+            while let self, !Task.isCancelled, self.online, self.pendingSearchCount > 0,
+                  UIApplication.shared.applicationState == .active {
+                if self.canStart && self.wake.state != "heard" {
+                    self.speaker.recoverDroppedUtterance()
+                    if self.readyForSearch { await self.answerPendingQuestion() }
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
             }
         }
     }
 
-    /// A reconnect can speak only between turns, through the same output.
+    func retryQueuedSearches() {
+        guard canStart, online, !checkingQueuedSearch else { return }
+        assistant.connectionRestored()
+        refreshSearchQueue()
+    }
+
+    func cancelQueuedSearches() {
+        guard canStart, !checkingQueuedSearch else { return }
+        assistant.cancelQueuedSearches()
+        refreshSearchQueue()
+        status = "Pending searches cancelled"
+        log(["event": "lookup_cancelled"])
+    }
+
     private func answerPendingQuestion() async {
-        reconnectDue = false
-        guard assistant.pendingLive != nil, online, UIApplication.shared.applicationState == .active else { return }
+        guard !listening, readyForSearch else { return }
         let route = output
+        wake.pause("search")
         beginReply()
+        checkingQueuedSearch = true
+        status = "Checking online…"
         let id = responseID
-        defer { thinking = false; syncCloudLog() }
-        guard let answer = await assistant.networkCameBack() else { return }
-        guard !Task.isCancelled, responseID == id, route == output, UIApplication.shared.applicationState == .active else {
-            assistant.cancelPendingActions()
-            return
+        defer {
+            checkingQueuedSearch = false
+            thinking = false
+            syncCloudLog()
+            if id == responseID { status = "Ready for your next question" }
         }
-        speaker.say(answer.text)
+        guard let answer = await assistant.networkCameBack(), !Task.isCancelled, responseID == id else { return }
+        if route == output && UIApplication.shared.applicationState == .active { speaker.say(answer.text) }
         record(answer)
     }
 
@@ -622,7 +669,7 @@ final class AppModel: ObservableObject {
                 if let self, self.responseID == id { self.speaker.feed(tok) }
             }
         }
-        guard id == responseID else { assistant.cancelPendingActions(); syncCloudLog(); return }
+        guard id == responseID else { assistant.cancelConfirmations(); syncCloudLog(); return }
         if streamed && r.spokeEarly { speaker.flush() } else { speaker.say(r.text) }
         record(r)
         status = "Ready for your next question"
@@ -656,6 +703,20 @@ final class AppModel: ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 guard !Task.isCancelled, let self, self.listening, self.handsFree else { return }
+                // A silent hands-free mic can yield to a result. Once voice
+                // activity begins, always finish the user's turn first.
+                if let current = self.session, self.now - self.pressStart > 1,
+                   !self.timer.hasHeardSpeech, self.heardText.isEmpty, self.readyForSearch {
+                    self.listening = false
+                    self.handsFree = false
+                    self.captureID = UUID()
+                    self.silenceTask = nil
+                    self.speech.discard()
+                    await self.answerPendingQuestion()
+                    self.timer = ConversationTiming(now: self.now)
+                    await self.resumeConversation(current)
+                    return
+                }
                 switch self.timer.recording(now: self.now) {
                 case .listen: continue
                 case .end:
@@ -732,6 +793,7 @@ final class AppModel: ObservableObject {
     private func syncCloudLog() {
         totalCost = assistant.totalCostINR
         cloudLog = assistant.cloudLog
+        refreshSearchQueue()
     }
 
     func record(_ r: Reply) {
@@ -756,10 +818,10 @@ final class AppModel: ObservableObject {
 
     func resetChat() {
         guard canStart else { return }
-        reconnect?.cancel()
         speaker.stop()
         hideSecret()
         assistant.resetConversation()
+        refreshSearchQueue()
         lines = []; totalCost = 0; cloudLog = []; lastRoute = nil
         log(["event": "reset_chat"])
     }

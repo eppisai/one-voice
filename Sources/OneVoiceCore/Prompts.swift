@@ -212,13 +212,21 @@ public enum L {
              "इसके बारे में मुझे पक्का नहीं पता। ऑनलाइन होते ही देखकर बताती हूँ।",
              "Iske baare mein mujhe pakka nahi pata. Online hote hi check karke batati hoon.")
     }
-    public static func queuedOffline(_ l: ReplyLang) -> String {
-        pick(l, "I'm offline right now. I'll check that as soon as we're back online and tell you.",
+    public static func queuedOffline(_ l: ReplyLang, count: Int = 1) -> String {
+        if count > 1 {
+            return pick(l, "I have \(count) searches waiting. I’ll read them when we’re back online.",
+                        "\(count) खोजें बाकी हैं। नेटवर्क आते ही बताऊँगी।",
+                        "\(count) searches pending hain. Network aate hi bataungi.")
+        }
+        return pick(l, "You’re offline. I’ll check and tell you when you’re back online.",
              "अभी मैं ऑफ़लाइन हूँ। नेटवर्क आते ही देखकर बताऊँगी।",
              "Abhi main offline hoon. Network aate hi check karke bataungi.")
     }
-    public static func backOnline(_ q: String, _ l: ReplyLang) -> String {
-        pick(l, "We're back online. You asked: \(trimEnd(q)).", "नेटवर्क वापस आ गया। आपने पूछा था: \(trimEnd(q))।",
+    public static func backOnline(_ q: String, _ l: ReplyLang, first: Bool = true) -> String {
+        if !first {
+            return pick(l, "Next, \(trimEnd(q)).", "अगला सवाल, \(trimEnd(q))।", "Agla sawaal, \(trimEnd(q)).")
+        }
+        return pick(l, "We're back online. You asked: \(trimEnd(q)).", "नेटवर्क वापस आ गया। आपने पूछा था: \(trimEnd(q))।",
              "Network wapas aa gaya. Aapne poocha tha: \(trimEnd(q)).")
     }
     public static func keptSecretAnsweringRest(_ label: String, _ l: ReplyLang) -> String {

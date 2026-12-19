@@ -101,16 +101,47 @@ public final class Assistant {
         }
         return nil
     }
-    /// A live question asked while offline, answered automatically when the network comes back.
-    public private(set) var pendingLive: (question: String, lang: ReplyLang)?
+    /// Keep unresolved work in this chat only. No audio or conversation
+    /// history is written to a queue file or forwarded to the provider.
+    private struct QueuedLookup {
+        let id = UUID()
+        let question: String
+        let lang: ReplyLang
+        let needsSearch: Bool
+        let secretContext: Bool
+        var retryAfter: TimeInterval = 0
+        var attempts = 0
+    }
+    private var lookups: [QueuedLookup] = []
+    private var activeLookup: UUID?
+    private var lastReplayAt: TimeInterval = 0
+    public var waitingToRetry: Bool { !lookups.isEmpty && nextReadyLookup == nil }
+    public var needsNewConnection: Bool { !lookups.isEmpty && lookups.allSatisfy { $0.retryAfter.isInfinite } }
+    public var pendingLive: (question: String, lang: ReplyLang)? {
+        lookups.first.map { ($0.question, $0.lang) }
+    }
+    public var pendingLiveCount: Int { lookups.count }
+    public var canReplayLookup: Bool {
+        activeLookup == nil && !awaitingConfirmation && nextReadyLookup != nil
+    }
+    private var nextReadyLookup: Int? {
+        let now = ProcessInfo.processInfo.systemUptime
+        return lookups.firstIndex { $0.retryAfter <= now }
+    }
+    public func connectionRestored() {
+        lastReplayAt = 0
+        for i in lookups.indices { lookups[i].retryAfter = 0; lookups[i].attempts = 0 }
+    }
+    public func cancelQueuedSearches() {
+        lookups.removeAll()
+        activeLookup = nil
+    }
     private var lastCloudQuestion: String?
     private var pendingBagComparison: ShoppingIntent.BagComparison?
     private var proposedFacts: (facts: [String], time: TimeInterval)?
     private var tripPlan = TripPlan()
     private var frameStyle = FrameStyle()
     private var frameTopic: String?
-    /// A queued self-check question goes to the cloud model without a web search.
-    private var pendingNeedsSearch = true
     /// First turn included in the model's history; only moves forward, so the cached prefix stays valid.
     private var historyStart = 0
     /// Saved facts as read at the start of this chat (llmFirst system block).
@@ -261,10 +292,16 @@ public final class Assistant {
         let lower = q.lowercased()
         return !privateNames.contains { lower.contains($0.lowercased()) }
     }
-    /// The queued question was asked right after a secret word (R4): the gate keeps that context on reconnect.
-    private var pendingSecretContext = false
+    /// Freeze references while the original subject is still current.
+    /// Never combine entries with different privacy or search requirements.
     func queue(_ question: String, _ lang: ReplyLang, search: Bool = true, secret: Bool = false) {
-        pendingLive = (search ? resolvedLocation(question) : question, lang); pendingNeedsSearch = search; pendingSecretContext = secret
+        let line = (search ? resolvedLocation(question) : question).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty, !lookups.contains(where: {
+            $0.question.caseInsensitiveCompare(line) == .orderedSame && $0.lang == lang &&
+                $0.needsSearch == search && $0.secretContext == secret
+        }) else { return }
+        lookups.append(QueuedLookup(question: line, lang: lang, needsSearch: search, secretContext: secret))
+        onEvent?(["event": "lookup_queued", "count": lookups.count])
     }
 
     public init(policy: Policy, llm: LocalLLM, cloud: CloudService?, vault: VaultStore, memory: MemoryStore, isOnline: @escaping () -> Bool) {
@@ -296,16 +333,14 @@ public final class Assistant {
     /// Stop the pending work, keeping chat history, memory and cost intact.
     public func cancelPendingActions() {
         cancelConfirmations()
-        pendingLive = nil
-        pendingSecretContext = false
-        pendingNeedsSearch = true
+        cancelQueuedSearches()
     }
 
     public func resetConversation() {
         turns = []; cloudLog = []; totalCostINR = 0
         cancelPendingActions()
         lastCloudPlace = nil; lastCloudQuestion = nil; privatePlaceWords.removeAll()
-        historyStart = 0; pendingNeedsSearch = true; sessionPrivate = []; forgottenTerms = []; llmFirstFacts = nil; conversationID = UUID()
+        historyStart = 0; sessionPrivate = []; forgottenTerms = []; llmFirstFacts = nil; conversationID = UUID()
     }
 
     // MARK: Turn
@@ -373,7 +408,7 @@ public final class Assistant {
                          costINR: cost, spokeEarly: early)
         }
 
-        func offerLookup(_ q: CloudQuery, introduction: String) -> Reply {
+        func offerLookup(_ q: CloudQuery, introduction: String, originalSecret: Bool = false) -> Reply {
             let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets),
                 memoryValues: outboundMemoryValues, secretWindowOpen: OutboundGate.secretContext(red, raw),
                 turnUsedPrivateContext: false, policy: policy)
@@ -384,7 +419,7 @@ public final class Assistant {
                 return finish(L.blockedSearch(lang), .blocked, "unsafe follow-up")
             }
             guard policy.cloudBudgetINR > totalCostINR else { return finish(L.budget(lang), .budget, "budget") }
-            pendingCloud = CloudOffer(q)
+            pendingCloud = CloudOffer(q, secretContext: originalSecret || OutboundGate.secretContext(red, raw))
             return finish(joined(introduction, L.confirmSearch(q.query, lang, rule: "", match: "")),
                           .confirm, "asked before searching the specific question")
         }
@@ -413,7 +448,7 @@ public final class Assistant {
                 ? L.pick(lang, "I need your approval for this search.", "इस खोज के लिए आपकी अनुमति चाहिए।",
                          "Is search ke liye aapki permission chahiye.") : ""
             if let outstanding, ProcessInfo.processInfo.systemUptime - outstanding.created <= 120 {
-                return offerLookup(outstanding.question, introduction: intro)
+                return offerLookup(outstanding.question, introduction: intro, originalSecret: outstanding.secretContext)
             }
             if turns.last?.route == .cloud, let previous = lastCloudQuestion,
                !OnlineFollowUp.isRequest(previous), !Self.looksLikeInstruction(previous),
@@ -444,7 +479,7 @@ public final class Assistant {
             pendingCloud = nil
             if Text.isYes(raw, for: .send) {
                 return await sendToCloud(offer.question, lang: lang, started: started, userShown: userShown,
-                    onToken: onToken, secretContext: OutboundGate.secretContext(red, raw), approval: (offer, raw))
+                    onToken: onToken, secretContext: offer.secretContext || OutboundGate.secretContext(red, raw), approval: (offer, raw))
             }
             if Text.isNo(raw) { return finish(L.cancelled(lang), .confirm, "user declined the search") }
         }
@@ -856,7 +891,7 @@ public final class Assistant {
                 lastCloudQuestion = question
                 if let p = Self.place(in: question) { lastCloudPlace = p }
                 queue(question, lang, secret: OutboundGate.secretContext(red, raw))
-                return finish(joined(prefix, L.queuedOffline(lang)), .offlineLive, "offline: follow-up to the last live question, queued")
+                return finish(joined(prefix, L.queuedOffline(lang, count: pendingLiveCount)), .offlineLive, "offline: follow-up to the last live question, queued")
             }
         }
         // The model's understanding has the final say on where the turn goes (privacy checks still run on the way out).
@@ -904,7 +939,7 @@ public final class Assistant {
         case .offlineLive:
             lastCloudQuestion = remainder           // so "and tomorrow?" offline can build on it
             queue(remainder, lang, secret: OutboundGate.secretContext(red, raw))
-            return finish(joined(prefix, L.queuedOffline(lang)), .offlineLive, "offline: queued until the network returns")
+            return finish(joined(prefix, L.queuedOffline(lang, count: pendingLiveCount)), .offlineLive, "offline: queued until the network returns")
 
         case .blocked:
             return finish(joined(prefix, L.personalLive(lang)), .blocked, decision.reason)
@@ -934,13 +969,13 @@ public final class Assistant {
             case .allow:
                 // A long reasoning question (no search) is not live: like every non-live cloud call, the user approves the exact line.
                 if !q.needsSearch, !policy.autoEscalate {
-                    pendingCloud = CloudOffer(q)
+                    pendingCloud = CloudOffer(q, secretContext: OutboundGate.secretContext(red, raw))
                     return finish(joined(prefix, L.offerCheck(q.query, lang)), .confirm, "long reasoning question: offered the cloud model")
                 }
                 let r = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix, secretContext: OutboundGate.secretContext(red, raw))
                 return r
             case .confirm(let rule, _, let match):
-                pendingCloud = CloudOffer(q)
+                pendingCloud = CloudOffer(q, secretContext: OutboundGate.secretContext(red, raw))
                 return finish(joined(prefix, L.confirmSearch(q.query, lang, rule: rule, match: match)), .confirm, "gate \(rule): asked before sending")
             case .block("G6", _):
                 let ask = L.pick(lang, "That’s too long to send. What’s the main question you want me to check?",
@@ -1003,15 +1038,16 @@ public final class Assistant {
                     switch gate {
                     case .block: break
                     case .allow:
-                        pendingCloud = CloudOffer(q)
+                        pendingCloud = CloudOffer(q, secretContext: OutboundGate.secretContext(red, raw))
                         // The phone's own "I can't check that" adds nothing next to the offer: say the offer alone.
                         return finish(joined(prefix, L.offerCheck(q.query, lang)), .confirm, "phone didn't know: offered to check online")
                     case .confirm(let rule, _, let match):
-                        pendingCloud = CloudOffer(q)
+                        pendingCloud = CloudOffer(q, secretContext: OutboundGate.secretContext(red, raw))
                         return finish(joined(prefix, L.confirmSearch(q.query, lang, rule: rule, match: match)), .confirm, "phone didn't know: offered, gate \(rule) named it")
                     }
                 } else if case .allow = gate {
                     let r = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix, secretContext: OutboundGate.secretContext(red, raw))
+                    if r.route == .offlineLive { return r }
                     if r.route == .cloud { return Reply(text: r.text, display: r.display, userDisplay: r.userDisplay, route: .cloud,
                                                         reason: "phone didn't know: escalated", lang: lang, costINR: r.costINR, spokeEarly: false) }
                 }
@@ -1034,58 +1070,88 @@ public final class Assistant {
         return line
     }
 
-    /// Call when the network returns: answers a live question that was asked while offline.
+    /// Replay one item at a time. The UI waits for speech to finish before
+    /// starting another. Re-check privacy at send time, even after a retry.
     public func networkCameBack() async -> Reply? {
-        guard let p = pendingLive, isOnline(), cloud != nil, policy.cloudBudgetINR - totalCostINR > 0 else { return nil }
-        pendingLive = nil
-        // Resolve references when queued. A later personal turn cannot change this request.
-        let question = p.question
-        let needsSearch = pendingNeedsSearch
-        pendingNeedsSearch = true
-        let q = QueryBuilder.build(from: question, lang: p.lang, needsSearch: needsSearch, policy: policy, stripNames: privateNames)
+        guard canReplayLookup, let index = nextReadyLookup, isOnline(), cloud != nil else { return nil }
+        let p = lookups[index]
+        activeLookup = p.id
+        defer { if activeLookup == p.id { activeLookup = nil } }
+            let possessiveNames = Self.caseSensitive(p.question, "\\b[A-Z][a-zA-Z]{2,}(?=(?:\\s+(?:ke|ka|ki)\\b|['’]s\\b))").filter { !Self.isPublicWord($0) }
+        let q = QueryBuilder.build(from: p.question, lang: p.lang, needsSearch: p.needsSearch,
+                                   policy: policy, stripNames: privateNames + possessiveNames)
         let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: outboundMemoryValues,
-                                      secretWindowOpen: pendingSecretContext, turnUsedPrivateContext: false, policy: policy)
+                                      secretWindowOpen: p.secretContext, turnUsedPrivateContext: false, policy: policy)
         func say(_ text: String, _ route: RouteKind, _ reason: String) -> Reply {
             let safe = outputCheck(text)
             let user = "↺ " + outputCheck(p.question)
             turns.append(Turn(user: user, reply: safe, route: route, lang: p.lang, costINR: 0, ms: 0))
             return Reply(text: safe, display: safe, userDisplay: user, route: route, reason: reason, lang: p.lang, costINR: 0, spokeEarly: false)
         }
+        if !possessiveNames.isEmpty, Self.place(in: q.query) == nil, q.query.range(of: "[0-9]", options: .regularExpression) == nil {
+            lookups.remove(at: index)
+            return say(L.personalLive(p.lang), .blocked, "reconnect: private subject")
+        }
+        if totalCostINR >= policy.cloudBudgetINR {
+            lookups.removeAll()
+            return say(L.budget(p.lang), .budget, "reconnect: chat budget exhausted")
+        }
         switch gate {
-        case .allow: break
+        case .allow:
+            if !q.needsSearch, !policy.autoEscalate {
+                lookups.remove(at: index)
+                pendingCloud = CloudOffer(q, secretContext: p.secretContext)
+                return say(L.offerCheck(q.query, p.lang), .confirm, "reconnect: ask before cloud reasoning")
+            }
         case .confirm(let rule, _, let match):
-            pendingCloud = CloudOffer(q)
-            return say(L.backOnline(p.question, p.lang) + " " + L.confirmSearch(q.query, p.lang, rule: rule, match: match), .confirm, "reconnect: gate \(rule) asks first")
+            lookups.remove(at: index)
+            pendingCloud = CloudOffer(q, secretContext: p.secretContext)
+            return say(L.confirmSearch(q.query, p.lang, rule: rule, match: match), .confirm, "reconnect: gate \(rule) asks first")
         case .block(let rule, _):
-            return say(L.backOnline(p.question, p.lang) + " " + L.queuedBlocked(p.lang), .blocked, "reconnect: gate \(rule) blocked it")
+            lookups.remove(at: index)
+            return say(L.queuedBlocked(p.lang), .blocked, "reconnect: gate \(rule) blocked it")
         }
         lastCloudQuestion = p.question
         // If the chat is reset while this answer is in flight (new chat, a test run), the answer belongs to a
         // conversation that no longer exists: drop it instead of speaking it into the new one.
         let convo = conversationID
         let r = await sendToCloud(q, lang: p.lang, started: Date(), userShown: "↺ " + outputCheck(p.question), onToken: nil,
-                                  prefix: L.backOnline(p.question, p.lang), secretContext: pendingSecretContext)
+                                  prefix: L.backOnline(q.query, p.lang, first: lastReplayAt == 0 || ProcessInfo.processInfo.systemUptime - lastReplayAt > 45), secretContext: p.secretContext, replay: p.id)
         if convo != conversationID {
             if turns.last?.user.hasPrefix("↺") == true { turns.removeLast() }
             onEvent?(["event": "reconnect_dropped", "reason": "conversation reset while the answer was in flight"])
             return nil
         }
+        guard activeLookup == p.id, lookups.indices.contains(index), lookups[index].id == p.id else { return nil }
+        lookups.remove(at: index)
+        if r.route == .cloud { lastReplayAt = ProcessInfo.processInfo.systemUptime }
+        if r.route == .offlineLive {
+            // A false online signal is common while Wi-Fi is reconnecting.
+            // Back off rather than starting a busy retry loop or blocking
+            // other questions. A real offline → online edge resets the delay.
+            var retry = p
+            retry.attempts += 1
+            retry.retryAfter = retry.attempts >= 4 ? .infinity :
+                ProcessInfo.processInfo.systemUptime + (retry.attempts == 1 ? 3 : retry.attempts == 2 ? 12 : 60)
+            lookups.append(retry)
+            if retry.attempts > 1 {
+                if turns.last?.user.hasPrefix("↺") == true { turns.removeLast() }
+                return nil
+            }
+        }
+        onEvent?(["event": "lookup_replayed", "remaining": lookups.count, "route": r.route.rawValue])
         return r
     }
 
     private func sendToCloud(_ q: CloudQuery, lang: ReplyLang, started: Date, userShown: String,
                              onToken: ((String) -> Void)?, prefix: String = "", secretContext: Bool,
-                             approval: (CloudOffer, String)? = nil) async -> Reply {
+                             approval: (CloudOffer, String)? = nil, replay: UUID? = nil) async -> Reply {
         func record(_ text: String, _ route: RouteKind, _ reason: String, _ cost: Double) -> Reply {
             let safe = outputCheck(text)
             turns.append(Turn(user: userShown, reply: safe, route: route, lang: lang, costINR: cost,
                               ms: Int(Date().timeIntervalSince(started) * 1000)))
             return Reply(text: safe, display: safe, userDisplay: userShown, route: route, reason: reason, lang: lang,
                          costINR: cost, spokeEarly: false)
-        }
-        guard let cloud, isOnline() else {
-            if q.needsSearch { queue(q.query, lang, secret: secretContext) }
-            return record(joined(prefix, q.needsSearch ? L.queuedOffline(lang) : L.offline(lang)), .offlineLive, "went offline before sending" + (q.needsSearch ? "; queued" : ""), 0)
         }
         guard policy.cloudBudgetINR - totalCostINR > 0 else { return record(joined(prefix, L.budget(lang)), .budget, "chat cloud budget used", 0) }
         let checkStart = ProcessInfo.processInfo.systemUptime
@@ -1102,7 +1168,12 @@ public final class Assistant {
         case .permit(let rule):
             report(true, rule)
         }
-        onCloudStart?(lang)
+        guard let cloud else { return record(L.couldntCheck(lang), .local, "cloud unavailable", 0) }
+        guard isOnline() else {
+            if replay == nil { queue(q.query, lang, search: q.needsSearch, secret: secretContext) }
+            return record(L.queuedOffline(lang), .offlineLive, "went offline before sending, queued", 0)
+        }
+        if replay == nil { onCloudStart?(lang) }
         do {
             let a = try await cloud.answer(q, timeout: policy.cloudTimeoutS)
             if q.needsSearch { lastCloudQuestion = q.query }
@@ -1120,23 +1191,38 @@ public final class Assistant {
             }
             return record(joined(prefix, OutboundGate.cleanCloudReply(a.text, lang: lang)), .cloud, q.needsSearch ? (a.log.count == 1 && a.log.first?.host == "google.serper.dev" ? "live search · verified listing" : "live search + cloud model") : "cloud model", a.costINR)
         } catch {
-            // The network dropped mid-request: no automatic resend; answer from the phone if we can.
+            // Preserve the original request type and secret context across a network loss.
             if case CloudError.partial(let logs, let cost, _) = error {
                 cloudLog.append(contentsOf: logs)          // the search that did go out is still logged and paid for
                 totalCostINR += cost
             } else {
                 cloudLog.append(CloudLogEntry(host: "—", body: "{\"query\":\"\(q.query)\"}", costINR: 0, latencyMs: 0, ok: false, note: "failed: \(error)"))
             }
-            if !q.needsSearch {
+            if !q.needsSearch && replay == nil && isOnline() {
                 let out = (try? await llm.complete(prompt: localPrompt(q.query, lang: lang, online: false),
                                                     maxTokens: policy.maxReplyTokens, onToken: nil)) ?? ""
                 let t = Prompts.clean(out)
                 if !t.isEmpty { return record(joined(prefix, t), .local, "network dropped: answered on the phone", 0) }
             }
-            queue(q.query, lang)
-            // R5: a failed or empty live search is said plainly, never guessed.
-            let said = (error as? CloudError)?.isSearchFailure == true ? L.couldntCheck(lang) : L.dropped(lang)
-            return record(joined(prefix, said), .offlineLive, "cloud call failed: \(error); queued", 0)
+            let retryable: Bool
+            switch error {
+            case CloudError.noKey, CloudError.empty: retryable = false
+            case CloudError.http(let status, _): retryable = status == 408
+            case CloudError.partial(_, _, let reason):
+                retryable = !reason.hasPrefix("search ") && !reason.hasPrefix("http ") && reason != "empty answer"
+            default: retryable = true
+            }
+            guard (retryable || !isOnline()) && !(error is CancellationError) else {
+                return record(joined(prefix, L.couldntCheck(lang)), .local, "provider unavailable or no result", 0)
+            }
+            if replay == nil {
+                queue(q.query, lang, search: q.needsSearch, secret: secretContext)
+                if isOnline(), let i = lookups.lastIndex(where: { $0.question == q.query && $0.lang == lang }) {
+                    lookups[i].retryAfter = ProcessInfo.processInfo.systemUptime + 3
+                }
+            }
+            let said = isOnline() ? L.dropped(lang) : L.queuedOffline(lang)
+            return record(said, .offlineLive, "connection interrupted, queued for retry", 0)
         }
     }
 
@@ -1440,7 +1526,7 @@ public final class Assistant {
             lastCloudQuestion = question
             guard online, cloud != nil else {
                 queue(question, lang, secret: OutboundGate.secretContext(red, raw))
-                return finish(joined(prefix, L.queuedOffline(lang)), .offlineLive, "one model: live, offline → queued", 0, false)
+                return finish(joined(prefix, L.queuedOffline(lang, count: pendingLiveCount)), .offlineLive, "one model: live, offline → queued", 0, false)
             }
             let possessiveNames = Self.caseSensitive(question, "\\b[A-Z][a-zA-Z]{2,}(?=(?:\\s+(?:ke|ka|ki)\\b|['’]s\\b))").filter { !Self.isPublicWord($0) }
             let q = QueryBuilder.build(from: question, lang: lang, needsSearch: true, policy: policy, stripNames: privateNames + possessiveNames)
@@ -1452,7 +1538,7 @@ public final class Assistant {
             case .allow:
                 return await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix, secretContext: OutboundGate.secretContext(red, raw))
             case .confirm(let rule, _, let match):
-                pendingCloud = CloudOffer(q)
+                pendingCloud = CloudOffer(q, secretContext: OutboundGate.secretContext(red, raw))
                 return finish(joined(prefix, L.confirmSearch(q.query, lang, rule: rule, match: match)), .confirm, "one model: live, gate \(rule) asks first", 0, false)
             case .block(let rule, let why):
                 return finish(joined(prefix, L.blockedSearch(lang)), .blocked, "one model: live, gate \(rule): \(why)", 0, false)

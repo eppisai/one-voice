@@ -157,7 +157,14 @@ struct ContentView: View {
             }
             HStack(spacing: 8) {
                 chip(m.online ? "ONLINE" : "OFFLINE", m.online ? .green : .orange)
-                if let r = m.lastRoute { chip(routeLabel(r), routeColor(r)) }
+                if let r = m.lastRoute, r != .offlineLive || m.online {
+                    let label = routeLabel(r)
+                    ViewThatFits(in: .horizontal) {
+                        chip(label, routeColor(r)).fixedSize()
+                        chip(String(label.prefix { $0 != "·" }).trimmingCharacters(in: .whitespaces), routeColor(r))
+                    }
+                    .accessibilityLabel(label)
+                }
                 if m.wake.enabled {
                     Image(systemName: m.wake.state == "listening" || m.wake.state == "heard" ? "ear.fill" : "ear")
                         .font(.caption.bold())
@@ -167,10 +174,66 @@ struct ContentView: View {
                 Spacer()
                 Text(String(format: "₹%.3f / ₹1.00", m.totalCost)).font(.subheadline.monospacedDigit().bold())
                     .foregroundStyle(m.totalCost < 1 ? .primary : Color.red)
+                    .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
             }
+            if m.pendingSearchCount > 0 || m.checkingQueuedSearch { searchStatus }
             glassesBar
         }
         .padding(.horizontal).padding(.top, 8)
+    }
+
+    private var searchDetail: String {
+        if !m.online { return "I’ll check and read the answers when online" }
+        if m.waitingForPermission { return "Waiting for your reply" }
+        if m.needsNewConnection { return "Waiting for a new connection" }
+        if m.waitingToRetry { return "Connection interrupted · retrying shortly" }
+        return "I’ll read the answers between turns"
+    }
+
+    private var searchStatus: some View {
+        let count = m.pendingSearchCount
+        let checking = m.checkingQueuedSearch
+        let accent = m.online ? Color.accentColor : .orange
+        return HStack(spacing: 8) {
+            Group {
+                if checking { ProgressView().controlSize(.small).tint(accent) }
+                else { Image(systemName: m.online ? "clock" : "wifi.slash").foregroundStyle(accent) }
+            }
+            .frame(width: 22)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                if checking { Text("Checking online…").font(.caption.bold()) }
+                if count > 0 {
+                    Text(count == 1 ? "1 search pending" : "\(count) searches pending")
+                        .font(checking ? .caption2 : .caption.bold()).monospacedDigit()
+                }
+                if !checking {
+                    Text(searchDetail)
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 5)
+            .accessibilityElement(children: .combine)
+            if !checking && count > 0 {
+                if m.online && m.waitingToRetry && !m.waitingForPermission {
+                    Button("Retry") { m.retryQueuedSearches() }
+                        .font(.caption.bold()).frame(minWidth: 44, minHeight: 44).disabled(!m.canStart)
+                }
+                Button(role: .destructive) {
+                    guard m.canStart, !m.checkingQueuedSearch else { return }
+                    m.cancelQueuedSearches()
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title3)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .disabled(!m.canStart)
+                .accessibilityLabel(count == 1 ? "Cancel pending search" : "Cancel all pending searches")
+            }
+        }
+        .padding(.leading, 10)
+        .background(accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     /// Ray-Ban Meta status: connected / not connected, plus a register button when the Meta AI app needs it.

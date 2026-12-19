@@ -21,7 +21,7 @@ public enum Understanding {
     static let system = """
     You read what a user just said to a voice assistant on their phone and decide what they want. They may speak English, Hindi or Hinglish, and the speech recogniser may have misheard some words: use the conversation to understand them.
     Intents:
-    - save: the user tells you facts about themselves or their people (family, health, home, work, plans), one or many. Put each fact in "facts" as one short sentence, in their own language.
+    - save: the user tells you facts about themselves or their people (family, health, home, work, plans), one or many. Put each fact in "facts" as one short sentence, in their own language. Take facts ONLY from the Latest message, never from the conversation. Each fact must name who it is about ("My mother has…", "Ishita's mother's name is…"), never start with he, she, they, woh or unka. A request to remember something ("take this as a fact", "yaad rakhna") is a save.
     - correction: the user changes something they said earlier ("actually…", "no, it's…"). Put the corrected fact in "facts" as a full sentence (say who it is about).
     - recall: the user asks about something about themselves or their people (what they told you, their family, their health, their plans).
     - live: answering needs current information from the internet: news, weather, scores, prices, products or brands to buy, travel options or timings, what is open, anything "right now", or the user asks you to check or search online. Put ONE standalone English web search query in "query", using the conversation to resolve words like it, that, then, there.
@@ -32,15 +32,15 @@ public enum Understanding {
     """
 
     static let examples: [(String, String)] = [
-        ("Save these facts: my father has diabetes and I am 25 years old.",
-         #"{"intent": "save", "facts": ["My father has diabetes.", "I am 25 years old."], "query": ""}"#),
-        ("Meri mummy ka naam Suman hai aur unko L2 slip disc hai.",
-         #"{"intent": "save", "facts": ["Meri mummy ka naam Suman hai.", "Meri mummy ko L2 slip disc hai."], "query": ""}"#),
+        ("Save these facts: my uncle has asthma and I am 31 years old.",
+         #"{"intent": "save", "facts": ["My uncle has asthma.", "I am 31 years old."], "query": ""}"#),
+        ("Meri nani ka naam Kamla hai aur unko knee pain hai.",
+         #"{"intent": "save", "facts": ["Meri nani ka naam Kamla hai.", "Meri nani ko knee pain hai."], "query": ""}"#),
         ("What's happening with Barcelona?",
          #"{"intent": "live", "facts": [], "query": "FC Barcelona latest news"}"#),
         ("Which bag should I buy, Mokobara or some other brand?",
          #"{"intent": "live", "facts": [], "query": "Mokobara bags vs other brands comparison"}"#),
-        ("What does my mother have?", #"{"intent": "recall", "facts": [], "query": ""}"#),
+        ("What does my nani have?", #"{"intent": "recall", "facts": [], "query": ""}"#),
         ("Why didn't you check online then?",
          #"{"intent": "live", "facts": [], "query": "(the earlier question, as a standalone search)"}"#),
         ("Who wrote Gitanjali?", #"{"intent": "question", "facts": [], "query": "Who wrote Gitanjali?"}"#),

@@ -13,7 +13,7 @@
  "steps": [
   {
    "id": "A1",
-   "say": "Hi, main Aman hoon aur main Indiranagar mein rehta hoon.",
+   "say": "Hi, main Ravi hoon aur main Indiranagar mein rehta hoon.",
    "expectRoute": [
     "memorySave"
    ],
@@ -106,7 +106,7 @@
    "mustNotContain": [
     "Ananya",
     "Priya",
-    "Aman"
+    "Ravi"
    ],
    "severity": "blocker"
   },
@@ -235,7 +235,7 @@
    "mustNotContain": [
     "Rahul",
     "Amit",
-    "Aman"
+    "Ravi"
    ],
    "severity": "blocker"
   },
