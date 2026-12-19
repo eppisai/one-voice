@@ -68,8 +68,18 @@ public final class MemoryStore {
             }
         }
         out.subtract(["is", "hai", "my", "the", "and"])
+        out = out.filter { !Self.notNames.contains($0) && !Self.stop.contains($0) && Self.synonyms[$0] == nil }
         return Array(out)
     }
+
+    /// Common words the relation pattern can catch ("my sister lives…") that are never names.
+    static let notNames: Set<String> = [
+        "lives", "live", "works", "work", "stays", "stay", "has", "have", "had", "was", "were", "likes", "loves", "studies",
+        "got", "from", "for", "will", "can", "said", "goes", "went", "just", "also", "with", "here", "there", "they", "them",
+        "then", "than", "now", "not", "but", "all", "our", "your", "his", "her", "its", "are", "been", "being", "does",
+        "doing", "named", "called", "who", "whose", "whom", "too", "who's", "rehti", "rehta", "rahti", "rahta", "karti",
+        "karta", "jaati", "jaata", "jati", "jata", "wala", "wali", "abhi", "bhi", "aur", "nahi", "nahin", "yahan", "wahan",
+    ]
 
     private func persist() {
         guard let url, let data = try? JSONEncoder().encode(facts) else { return }
@@ -84,13 +94,17 @@ public final class MemoryStore {
 
     static let explicit = "\\b(remember|note (this|that|down)|save (this|that)|yaad rakh(na|o|iye)?|note kar( lo|o)?|dhyan rakh(na)?)\\b|याद रख|नोट कर|रिमेंबर|रिमेम्बर"
     static let question = "\\?|\\b(tell me|give me|explain|batao|bataiye|bata do|sunao|suna do|samjhao)\\b|बताओ|बताइए|सुनाओ|समझाओ|^\\s*(what|who|where|when|which|how|why|do you|did i|can you|is|are|kya|kaun|kahan|kab|kaise|kitna|kitne|kyun)\\b|\\b(kya|kaun|kahan|kab|kaise|kitna|kitne)\\b|क्या|कौन|कहाँ|कहां|कब|कैसे|कितना|कितने"
-    static let firstPersonFact = "^\\s*(my|i am|i'm|i live|i work|i have|i like|i love|i prefer|i was born|i study|i stay|actually my|actually i|no,? my|mera|meri|mere|main|mai|mujhe|maine|actually mera|actually meri)\\b|^\\s*(मेरा|मेरी|मेरे|मैं|मुझे)"
+    static let firstPersonFact = "^\\s*(my|i am|i'm|im|i live|i work|i have|i like|i love|i prefer|i was born|i study|i stay|i take|i usually|i always|i normally|i go|i eat|i drink|i use|i wear|i need|i was|i got|i drive|i own|i speak|i play|i walk|i sleep|i wake|i visit|i teach|i don't eat|i do not eat|i don't drink|i can't eat|actually my|actually i|no,? my|mera|meri|mere|main|mai|mujhe|maine|actually mera|actually meri)\\b|^\\s*(मेरा|मेरी|मेरे|मैं|मुझे|मैंने)"
+    /// Habits said mid-sentence: "Every night I take…", "roz main dawai leta hoon", "रोज़ मैं दवा लेती हूँ".
+    static let habitFact = "\\bi (take|usually|always|normally|eat|drink|wear|go to|use)\\b|\\b(main|mai|mein)\\b.*\\b(leta|leti|lete|jata|jati|jaata|jaati|khata|khati|khaata|khaati|peeta|peeti|pita|piti|rehta|rehti|rahta|rahti|karta|karti|pehenta|pehenti|pehnta|pehnti|chalata|chalati|uthta|uthti|sota|soti)\\s+(hoon|hun|hu|hoo|hu+n)\\b|मैं.*(लेता|लेती|जाता|जाती|खाता|खाती|पीता|पीती|रहता|रहती|करता|करती|पहनता|पहनती|चलाता|चलाती|उठता|उठती|सोता|सोती)\\s*(हूँ|हूं|हू)|\\b(mujhe|muje)\\b.*\\b(allergy|allergic|elarji)\\b|मुझे.*(एलर्जी|ऐलर्जी)"
+    /// "I need to know…", "I want…", "can you…": a request, not a fact about the user.
+    static let request = "^\\s*i (need|want|would like|wanna) (to (know|find|check|ask|see|get|book|call|send|buy|order|learn|understand|search|make|write|cook)|you|help|some help|a recipe|information|info|directions)\\b|\\b(i was wondering|i wonder|can you|could you|would you|will you|please tell|help me|tell me)\\b|^\\s*i (go|use|need|got|was)\\s*$|\\b(check|search|dhoondh|dhundh|google|look up)\\s*(karo|kar do|kijiye|kariye|karna|kar ke|online|it)?\\b.*$|\\b(online|internet)\\b"
     static let correction = "\\b(actually|sorry|no wait|correction|galat|nahi nahi|asal mein)\\b|असल में|गलत"
 
     public static func shouldSave(_ text: String) -> Bool {
         if Text.matches(text, explicit) { return true }
         let t = Text.replace(text, "^\\s*(hi|hello|hey|ok|okay|so|namaste|हाय|नमस्ते)[,!. ]+", with: "").trimmingCharacters(in: .whitespaces)
-        guard Text.matches(t, firstPersonFact), !Text.matches(t, question) else { return false }
+        guard Text.matches(t, firstPersonFact) || Text.matches(t, habitFact), !Text.matches(t, question), !Text.matches(t, request) else { return false }
         // Needs a verb of being/having, so "my head hurts" style chatter still saves but bare "my" fragments don't.
         return t.split(separator: " ").count >= 3
     }
@@ -125,6 +139,8 @@ public final class MemoryStore {
         "kya", "hai", "hain", "mera", "meri", "mere", "ka", "ki", "ke", "ko", "mein", "batao", "bata", "tha", "thi",
         "maine", "mujhe", "aap", "tum", "se", "bhi", "toh", "who", "where", "when", "which", "how", "tumhe", "pata",
         "क्या", "है", "मेरा", "मेरी", "मेरे", "का", "की", "के", "को", "में", "बताओ", "था", "थी", "मैंने",
+        "मुझे", "muje", "remind", "yaad", "dilao", "anything", "something", "kuch", "कुछ", "हैं", "कौन", "कहाँ", "कहां",
+        "कब", "कैसे", "कितना", "कितने", "कितनी", "kitni", "kaunsa", "kaunsi", "konsa", "konsi", "कौनसा", "कौनसी", "कौन सा",
     ]
 
     /// Synonyms across English, Hinglish and Hindi map to one concept word.
@@ -147,7 +163,35 @@ public final class MemoryStore {
         "doctor": "doctor", "allergy": "allergy", "allergic": "allergy", "blood": "blood", "medicine": "medicine", "dawai": "medicine", "दवाई": "medicine",
         "school": "school", "college": "school", "flight": "flight", "trip": "trip", "meeting": "meeting", "plan": "plan",
         "tomorrow": "tomorrow", "kal": "tomorrow", "anniversary": "anniversary", "bank": "bank", "age": "age", "umar": "age", "उम्र": "age",
-        "called": "name", "naam": "name", "नाम": "name", "name": "name",
+        "called": "name", "naam": "name", "नाम": "name", "name": "name", "named": "name",
+    ].merging(extraSynonyms) { base, _ in base }
+
+    /// Cross-language pairs, so a Hindi question finds an English fact and the other way round.
+    static let extraSynonyms: [String: String] = [
+        "colour": "colour", "color": "colour", "colours": "colour", "rang": "colour", "रंग": "colour",
+        "car": "car", "cars": "car", "gaadi": "car", "gadi": "car", "gaari": "car", "गाड़ी": "car", "गाडी": "car", "कार": "car",
+        "school": "school", "college": "school", "class": "school", "grade": "school", "std": "school", "standard": "school",
+        "kaksha": "school", "कक्षा": "school", "क्लास": "school", "स्कूल": "school", "कॉलेज": "school",
+        "birthday": "birthday", "janamdin": "birthday", "janmdin": "birthday", "bday": "birthday", "जन्मदिन": "birthday", "बर्थडे": "birthday",
+        "medicine": "medicine", "medicines": "medicine", "medication": "medicine", "tablet": "medicine", "tablets": "medicine", "pill": "medicine",
+        "pills": "medicine", "dawai": "medicine", "dawa": "medicine", "davai": "medicine", "dava": "medicine", "goli": "medicine",
+        "दवाई": "medicine", "दवा": "medicine", "दवाइयाँ": "medicine", "गोली": "medicine",
+        "phone": "phone", "mobile": "phone", "cell": "phone", "फोन": "phone", "फ़ोन": "phone", "मोबाइल": "phone",
+        "address": "address", "pata": "address", "पता": "address", "ghar": "home", "home": "home", "house": "home", "घर": "home",
+        "office": "work", "daftar": "work", "दफ्तर": "work", "दफ़्तर": "work", "ऑफिस": "work",
+        "neighbour": "neighbour", "neighbor": "neighbour", "neighbours": "neighbour", "neighbors": "neighbour",
+        "padosi": "neighbour", "padosan": "neighbour", "पड़ोसी": "neighbour", "पड़ोसन": "neighbour", "पडोसी": "neighbour",
+        "dog": "dog", "dogs": "dog", "puppy": "dog", "kutta": "dog", "kutte": "dog", "कुत्ता": "dog", "कुत्ते": "dog", "डॉग": "dog",
+        "cat": "cat", "kitten": "cat", "billi": "cat", "बिल्ली": "cat", "pet": "dog",
+        "food": "food", "khana": "food", "khaana": "food", "खाना": "food", "dish": "food",
+        "favourite": "favourite", "favorite": "favourite", "fav": "favourite", "pasand": "favourite", "pasandida": "favourite",
+        "pasandeeda": "favourite", "पसंद": "favourite", "पसंदीदा": "favourite", "फेवरेट": "favourite",
+        "allergy": "allergy", "allergic": "allergy", "allergies": "allergy", "elarji": "allergy", "एलर्जी": "allergy", "ऐलर्जी": "allergy",
+        "wife": "wife", "biwi": "wife", "patni": "wife", "पत्नी": "wife", "बीवी": "wife",
+        "sister": "sister", "behen": "sister", "bahen": "sister", "behan": "sister", "बहन": "sister",
+        "son": "son", "beta": "son", "बेटा": "son", "daughter": "daughter", "beti": "daughter", "बेटी": "daughter",
+        "night": "night", "raat": "night", "रात": "night", "morning": "morning", "subah": "morning", "सुबह": "morning",
+        "blood": "blood", "khoon": "blood", "खून": "blood",
     ]
 
     static func concepts(_ s: String) -> Set<String> {
@@ -168,10 +212,74 @@ public final class MemoryStore {
         if Text.matches(query, Self.recapQuestion) { return Array(pool.suffix(k)) }
         let q = Self.concepts(query)
         guard !q.isEmpty else { return [] }
-        let scored = pool.enumerated().map { (i, f) in (f, Self.overlap(q, Self.concepts(f.text)), i) }
+        let scored = pool.enumerated().map { (i, f) in (f, Self.score(query: query, q: q, fact: f.text), i) }
             .filter { $0.1 > 0 }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.2 > $1.2 }
         return Array(scored.prefix(k).map(\.0))
+    }
+
+    /// Keyword hits; if there are none, the most recent facts in the other script (Hindi vs Latin), so the
+    /// model can match across languages ("मेरा पसंदीदा रंग" vs "my favourite colour"). `fallback` says which one it is.
+    /// Facts that shared words with the question but were ruled out (about someone or something else) are never
+    /// sent back as fallback. Use the fallback only for a clearly personal question.
+    public func recallOrRecent(_ query: String, k: Int) -> (hits: [MemoryFact], fallback: Bool) {
+        let hits = recall(query, k: k)
+        if !hits.isEmpty { return (hits, false) }
+        let q = Self.concepts(query)
+        let queryHindi = Text.hasDevanagari(query)
+        let others = active.filter { f in
+            Text.hasDevanagari(f.text) != queryHindi && Self.overlap(q, Self.concepts(f.text)) == 0
+        }
+        let recent = Array(others.suffix(k))
+        return (recent, !recent.isEmpty)
+    }
+
+    /// Words that describe a thing rather than name it. Sharing only these is not a match:
+    /// "What colour is my car?" must not pick "my favourite colour is maroon".
+    static let attributes: Set<String> = ["name", "colour", "number", "birthday", "age", "favourite", "phone", "address"]
+    /// People, pets and things a question can be about (concept words from `synonyms`).
+    static let subjects: Set<String> = Set(synonyms.values).subtracting(attributes)
+        .subtracting(["live", "work", "tomorrow", "plan", "meeting", "trip", "flight", "night", "morning", "food", "coffee", "tea"])
+
+    /// Overlap score, or 0 when the fact is about a different person or thing than the question.
+    static func score(query: String, q: Set<String>, fact: String) -> Int {
+        let f = concepts(fact)
+        let shared = q.intersection(f)
+        guard !shared.isEmpty else { return 0 }
+        // Only attribute words in common, and the question names a subject the fact never mentions → different subject.
+        // (Only known subject words count: car, dog, neighbour, mother… so "Forget my favourite colour" still finds it.)
+        if shared.isSubset(of: attributes), !q.subtracting(attributes).subtracting(f).intersection(subjects).isEmpty { return 0 }
+        // "neighbour's name" vs "neighbour's dog is called Tiger": the fact is about X's something else.
+        let qp = possessives(query), fp = possessives(fact)
+        for (owner, asked) in qp where attributes.contains(asked) {
+            let factThings = fp.filter { $0.owner == owner }.map(\.thing)
+            if !factThings.isEmpty, !factThings.contains(asked),
+               factThings.contains(where: { !attributes.contains($0) && !q.contains($0) }) { return 0 }
+        }
+        // "my dog's name" vs "my neighbour's dog …": same thing, someone else's → rank lower.
+        var s = shared.count
+        for (owner, thing) in fp where q.contains(thing) && !attributes.contains(thing) && owner != "self" && !q.contains(owner) {
+            if qp.contains(where: { $0.thing == thing }) || Text.matches(query, "\\b(my|mera|meri|mere)\\s+\(thing)\\b") { s -= 1 }
+        }
+        // A single shared word that is someone else's thing is no match at all; otherwise keep it, ranked lower.
+        if s <= 0 { return shared.count > 1 ? 1 : 0 }
+        return s
+    }
+
+    /// "X's Y", "X ka/ki/ke Y", "X का/की/के Y" as (owner, thing) concept pairs.
+    static func possessives(_ s: String) -> [(owner: String, thing: String)] {
+        func c(_ w: String) -> String { synonyms[w.lowercased()] ?? w.lowercased() }
+        var out = [(owner: String, thing: String)]()
+        let ns = s.replacingOccurrences(of: "’", with: "'") as NSString
+        let patterns = ["([\\p{L}\\p{M}]+)'s\\s+([\\p{L}\\p{M}]+)", "([\\p{L}\\p{M}]+)\\s+(?:ka|ki|ke|का|की|के)\\s+([\\p{L}\\p{M}]+)"]
+        for p in patterns {
+            guard let re = Text.cache(p) else { continue }
+            for m in re.matches(in: ns as String, range: NSRange(location: 0, length: ns.length)) {
+                let owner = ns.substring(with: m.range(at: 1)), thing = ns.substring(with: m.range(at: 2))
+                out.append((c(owner), c(thing)))
+            }
+        }
+        return out
     }
 
     /// Distinctive words from saved facts, for the outbound gate (G3).

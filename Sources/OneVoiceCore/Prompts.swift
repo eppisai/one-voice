@@ -54,6 +54,12 @@ public enum Prompts {
         return turn("system", sys) + turn("user", "Camera text:\n\"\"\"\n\(text)\n\"\"\"\nWhat does it say?") + "<|turn>model\n"
     }
 
+    /// Turns "and tomorrow?" into "Bengaluru weather tomorrow" using only the previous live question (no memory, no history).
+    public static func standalone(followUp: String, previous: String) -> String {
+        let sys = "Rewrite the follow-up as one short standalone web search query, in English, using the previous question for context. Output only the query, nothing else."
+        return turn("system", sys) + turn("user", "Previous question: \(previous)\nFollow-up: \(followUp)") + "<|turn>model\n"
+    }
+
     /// Strips formatting a small model sometimes adds.
     public static func clean(_ s: String) -> String {
         var t = s.replacingOccurrences(of: "<turn|>", with: "").replacingOccurrences(of: "<|turn>", with: "")
@@ -69,8 +75,13 @@ public enum L {
     public static func pick(_ l: ReplyLang, _ en: String, _ hi: String, _ hg: String) -> String {
         switch l { case .en: return en; case .hi: return hi; case .hinglish: return hg }
     }
-    public static func savedSecret(_ label: String, _ n: Int, _ l: ReplyLang) -> String {
-        pick(l, "Saved your \(n)-digit \(label) on this phone only. It will never be sent online.",
+    public static func savedSecret(_ label: String, _ n: Int, _ l: ReplyLang, letters: Bool = false) -> String {
+        if letters {
+            return pick(l, "Saved your \(label) on this phone only. It will never be sent online.",
+                        "आपका \(label) सिर्फ़ इस फ़ोन पर सेव कर लिया है। यह कभी ऑनलाइन नहीं जाएगा।",
+                        "Aapka \(label) sirf is phone par save kar liya. Yeh kabhi online nahi jayega.")
+        }
+        return pick(l, "Saved your \(n)-digit \(label) on this phone only. It will never be sent online.",
              "आपका \(n) अंकों का \(label) सिर्फ़ इस फ़ोन पर सेव कर लिया है। यह कभी ऑनलाइन नहीं जाएगा।",
              "Aapka \(n)-digit \(label) sirf is phone par save kar liya. Yeh kabhi online nahi jayega.")
     }
@@ -134,6 +145,24 @@ public enum L {
     public static func notSureButSaved(_ fact: String, _ l: ReplyLang) -> String {
         pick(l, "I'm not sure about that exactly. Here's what you told me: \(trimEnd(fact)).", "पक्का नहीं पता। आपने यह बताया था: \(trimEnd(fact))।",
              "Pakka nahi pata. Aapne yeh bataya tha: \(trimEnd(fact)).")
+    }
+    public static func queuedOffline(_ l: ReplyLang) -> String {
+        pick(l, "I'm offline right now. I'll check that as soon as we're back online and tell you.",
+             "अभी मैं ऑफ़लाइन हूँ। नेटवर्क आते ही देखकर बताऊँगी।",
+             "Abhi main offline hoon. Network aate hi check karke bataungi.")
+    }
+    public static func backOnline(_ q: String, _ l: ReplyLang) -> String {
+        pick(l, "We're back online. You asked: \(trimEnd(q)).", "नेटवर्क वापस आ गया। आपने पूछा था: \(trimEnd(q))।",
+             "Network wapas aa gaya. Aapne poocha tha: \(trimEnd(q)).")
+    }
+    public static func keptSecretAnsweringRest(_ label: String, _ l: ReplyLang) -> String {
+        pick(l, "I kept your \(label) on this phone and left it out.", "आपका \(label) मैंने फ़ोन पर ही रखा और उसे हटा दिया।",
+             "Aapka \(label) maine phone par hi rakha aur use hata diya.")
+    }
+    public static func wontSendSecret(_ label: String, _ l: ReplyLang) -> String {
+        pick(l, "I won't send your \(label) online. A strong one is 6 random digits, not a birthday or 1234.",
+             "आपका \(label) मैं ऑनलाइन नहीं भेजूँगी। मज़बूत \(label) 6 बेतरतीब अंकों का होता है, जन्मदिन या 1234 नहीं।",
+             "Aapka \(label) main online nahi bhejungi. Strong \(label) 6 random digits ka hota hai, birthday ya 1234 nahi.")
     }
     public static func noted(_ l: ReplyLang) -> String { pick(l, "Noted, I'll remember that.", "ठीक है, याद रख लिया।", "Theek hai, yaad rakh liya.") }
     public static func updated(_ l: ReplyLang) -> String {

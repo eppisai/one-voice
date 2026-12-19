@@ -15,7 +15,7 @@ public enum RouteKind: String, Codable, Sendable {
 
 /// Rules first, top to bottom; the first match wins. No model is involved in routing.
 public enum Router {
-    static let live = "\\b(weather|temperature|rain|raining|forecast|humid|aqi|pollution|score|scores|match|cricket|ipl|news|headline|headlines|price|prices|rate|rates|stock|stocks|share price|sensex|nifty|gold|silver|petrol|diesel|today|tonight|right now|currently|latest|live score|live match|this week|traffic|flight status|train status|pnr|open now|who won|result|results|election|exchange rate|dollar|bitcoin|crypto|trending|release date|showtimes|mausam|barish|baarish|aaj|abhi|khabar|khabren|keemat|kimat|daam|bhav|taaza|taza|on time|delayed|delay|flight status|near me|nearby|near my|open now|search|google|look up|search online)\\b|मौसम|बारिश|आज|अभी|ताज़ा|ताजा|खबर|ख़बर|कीमत|दाम|भाव|स्कोर|तापमान|वेदर|न्यूज़|न्यूज|प्राइस|रेट|मैच|टेम्परेचर|लेटेस्ट|करंट"
+    static let live = "\\b(weather|temperature|rain|raining|forecast|humid|aqi|pollution|score|scores|match|cricket|ipl|news|headline|headlines|price|prices|rate|rates|stock|stocks|share price|sensex|nifty|gold|silver|petrol|diesel|today|tonight|right now|currently|latest|live score|live match|this week|traffic|flight status|train status|pnr|open now|who won|result|results|election|exchange rate|dollar|bitcoin|crypto|trending|release date|showtimes|mausam|barish|baarish|aaj|abhi|khabar|khabren|keemat|kimat|daam|bhav|taaza|taza|on time|delayed|delay|flight status|near me|nearby|near my|open now|search|google|look up|search online|check online|online check|online dekh|online dekho|online pata)\\b|मौसम|बारिश|आज|अभी|ताज़ा|ताजा|खबर|ख़बर|कीमत|दाम|भाव|स्कोर|तापमान|वेदर|न्यूज़|न्यूज|प्राइस|रेट|मैच|टेम्परेचर|लेटेस्ट|करंट"
     static let personal = "\\b(what is my|what's my|whats my|who is my|who's my|where do i|where does my|when is my|do you know my|did i tell|what did i|my|mine|mera|meri|mere|maine|mujhe yaad|humara|hamara)\\b|मेरा|मेरी|मेरे|मैंने|हमारा"
     static let camera = "\\b(what does (this|it|that) say|read (this|it|that)|what is written|what's written|ye kya likha|yeh kya likha|kya likha hai|padho|padh ke|poster|sign board)\\b|क्या लिखा|पढ़ो|पढ़ कर"
     static let complexCue = "\\b(explain|compare|comparison|why|how does|how do|difference|pros and cons|plan|strategy|analy[sz]e|summari[sz]e|history of|in detail|samjhao|samjha|kyun|kyon|fark|farq)\\b|समझाओ|क्यों|फर्क|अंतर"
@@ -27,19 +27,40 @@ public enum Router {
     }
 
     static let weakPersonal = "\\b(do i|did i|am i|i take|i have|i need|should i|i usually)\\b"
+    /// "Remind me, which class…?" is a memory question, not a reminder. "मुझे दवाई कब लेनी है?" asks about the user.
+    /// Kept apart from `weakPersonal` so camera requests ("मुझे पढ़ कर सुनाओ") still go to the camera.
+    static let weakPersonalExtra = "\\bremind me,?\\s+(what|which|who|whom|whose|where|when|how|kya|kaun|kaunsa|kaunsi|kab|kahan|kitne)\\b|\\b(mujhe|muje)\\b.*\\b(kab|kahan|kaun|kaunsa|kaunsi|kis|kitne baje)\\b|मुझे.*(कब|कहाँ|कहां|कौन|किस|कितने बजे)|याद दिलाओ.*(क्या|कौन|कब|कहाँ|कहां)|\\b(phir se|fir se|phirse|firse|dobara|dubara|ek baar aur)\\s+(batao|bataiye|bata do|bolo|sunao)\\b|\\b(tell me|say|what was|what's|what is|remind me)\\b.*\\bagain\\b|(फिर से|दोबारा)\\s*(बताओ|बताइए|बोलो|सुनाओ)|\\b(kitne baje|kab)\\b.*\\b(leni|lena|leni hai|jana|jaana|uthna)\\b|(कितने बजे|कब).*(लेनी|लेना|जाना)"
     static let flightNumber = "\\b(6E|AI|UK|SG|QP|IX|G8|I5)\\s?[0-9]{2,4}\\b"
     public static func isLive(_ s: String) -> Bool {
         Text.matches(s, live) || s.range(of: flightNumber, options: .regularExpression) != nil
     }
-    public static func isWeakPersonal(_ s: String) -> Bool { Text.matches(s, weakPersonal) }
+    public static func isWeakPersonal(_ s: String) -> Bool { Text.matches(s, weakPersonal) || Text.matches(s, weakPersonalExtra) }
+
+    /// A question that names someone the user told us about ("When is Ananya's birthday?").
+    public static func mentionsKnownName(_ s: String, knownNames: [String]) -> Bool {
+        guard !knownNames.isEmpty, Text.matches(s, MemoryStore.question) else { return false }
+        let words = Set(Text.words(s))
+        return knownNames.contains { n in
+            let n = n.lowercased()
+            guard n.unicodeScalars.count >= 3, words.contains(n), !MemoryStore.notNames.contains(n), !MemoryStore.stop.contains(n) else { return false }
+            // "Who is Bruno Mars?" is someone else: a known first name followed by a capitalised surname.
+            let escaped = NSRegularExpression.escapedPattern(for: n)
+            return !Text.matches(s, "(?i:\\b\(escaped))\\s+(?-i:[A-Z][a-z]+)")
+        }
+    }
     public static func isPersonal(_ s: String) -> Bool { Text.matches(s, personal) }
 
-    public static func decide(_ text: String, online: Bool, budgetLeftINR: Double, policy: Policy) -> Decision {
+    /// `knownNames`: people's names from memory (pass `memory.personNames`); a question naming one goes to memory.
+    public static func decide(_ text: String, online: Bool, budgetLeftINR: Double, policy: Policy, knownNames: [String] = []) -> Decision {
         let words = Text.words(text).count
-        let personal = isPersonal(text) || (isWeakPersonal(text) && !isLive(text))
         let liveIntent = isLive(text)
-        if Text.matches(text, camera) && !personal { return .init(kind: .camera, reason: "camera text", needsSearch: false) }
+        let basePersonal = isPersonal(text) || (Text.matches(text, weakPersonal) && !liveIntent)
+        if Text.matches(text, camera) && !basePersonal { return .init(kind: .camera, reason: "camera text", needsSearch: false) }
+        let personal = basePersonal || (isWeakPersonal(text) && !liveIntent)
         if personal && !liveIntent { return .init(kind: .memory, reason: "personal question → saved facts only", needsSearch: false) }
+        if !liveIntent && mentionsKnownName(text, knownNames: knownNames) {
+            return .init(kind: .memory, reason: "asks about someone in saved facts", needsSearch: false)
+        }
         if liveIntent {
             if personal { return .init(kind: .blocked, reason: "live question with personal details", needsSearch: false) }
             if !online { return .init(kind: .offlineLive, reason: "needs live information, offline", needsSearch: false) }

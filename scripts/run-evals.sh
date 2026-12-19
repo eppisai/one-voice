@@ -5,7 +5,7 @@ set -u
 cd "$(dirname "$0")/.."
 rm -rf evals/runs/latest && mkdir -p evals/runs/latest
 swift build -c debug --product onevoice-eval >/dev/null 2>&1 || { echo "build failed"; exit 1; }
-for f in evals/*.json $( [ -z "${SKIP_HELDOUT:-}" ] && ls evals/heldout/*.json 2>/dev/null ); do
+for f in evals/*.json $( [ -z "${SKIP_HELDOUT:-}" ] && ls evals/heldout/*.json evals/heldout2/*.json 2>/dev/null ); do
   [ -f "$f" ] || continue
   case "$(basename "$f")" in e1-real.json) continue;; esac
   printf "%-36s" "$f"

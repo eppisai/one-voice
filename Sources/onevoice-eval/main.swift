@@ -54,6 +54,10 @@ struct Script: Codable { var name: String; var privateValues: [String]; var step
 let args = CommandLine.arguments
 let mock = args.contains("--mock-cloud")
 let port = Int(args.first(where: { $0.hasPrefix("--port=") })?.dropFirst(7) ?? "8092") ?? 8092
+let known: Set<String> = ["--mock-cloud"]
+if let bad = args.dropFirst().first(where: { $0.hasPrefix("--") && !known.contains($0) && !$0.hasPrefix("--port=") }) {
+    print("Unknown option \(bad). Usage: onevoice-eval <script.json> [--mock-cloud] [--port=8092]"); exit(2)
+}
 let scriptPath = args.first(where: { $0.hasSuffix(".json") }) ?? "evals/judge-script.json"
 
 let policy = Policy.load(from: URL(fileURLWithPath: "app/Resources/policy.json"))
@@ -74,7 +78,15 @@ var pass = 0, fail = 0
 var failures = [String]()
 var records = [[String: Any]]()
 for (i, step) in script.steps.enumerated() {
-    if let n = step.network { online = (n == "on"); print("   [network \(n)]"); continue }
+    if let n = step.network {
+        online = (n == "on"); print("   [network \(n)]")
+        if online, let back = await assistant.networkCameBack() {
+            print("   ↺ back online, answered the queued question (\(back.route.rawValue)): \(back.text)")
+            records.append(["id": "auto-\(i)", "severity": "minor", "pass": true, "route": back.route.rawValue, "ms": 0,
+                            "input": back.userDisplay, "reply": back.text, "why": ""])
+        }
+        continue
+    }
     let t0 = Date()
     let r: Reply
     if let c = step.camera { r = await assistant.handleCamera(ocrText: c) } else { r = await assistant.handle(step.say ?? "") }

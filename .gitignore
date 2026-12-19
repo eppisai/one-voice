@@ -18,3 +18,5 @@ keys*
 evals/runs/
 .DS_Store
 tools/whisper-check/.build/
+relay/bedrock-access.txt
+relay/*.env

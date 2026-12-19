@@ -47,13 +47,14 @@ public final class SecretRedactor {
 
     static let keywords: [(pattern: String, label: String)] = [
         ("\\b(upi|atm|bank|debit|credit)?\\s*m?pin\\b(?!\\s*code)", "PIN"),
-        ("\\bpass\\s?(word|code)\\b|\\bpasswd\\b", "password"),
+        ("\\bpass\\s?(word|code|phrase)\\b|\\bpasswd\\b", "password"),
         ("\\botp\\b|one[- ]time (password|code)", "OTP"),
         ("\\bcvv\\b|\\bcvc\\b", "CVV"),
         ("\\b(account|a/c|card) (number|no)\\b", "account number"),
         ("\\baadh?aa?r\\b", "Aadhaar"),
         ("\\bpan (number|card)\\b", "PAN"),
         ("\\bkhufiya\\b|\\bsecret code\\b", "secret code"),
+        ("\\b(locker|door|safe|lock|security|alarm|gate) code\\b", "code"),
         ("पिन|पासवर्ड|ओटीपी|सीवीवी|आधार|खाता संख्या|गुप्त", "PIN"),
     ]
 
@@ -69,12 +70,90 @@ public final class SecretRedactor {
     /// Every secret value saved so far (also loaded from the vault), so a later mention in any form is caught.
     public var knownSecrets: Set<String> = []
 
-    static let questionish = "\\?|\\b(what|who|which|when|where|how|why|is|are|search|google|check|look up|safe|kya|kaun|kab|kahan|kaise)\\b|क्या|कौन|कब|कहाँ|कैसे"
+    // "is"/"are" make a question only at the start of a sentence ("Is my PIN saved?") or with a "?":
+    // "My email password is purple elephant dance" is a statement.
+    static let questionish = "\\?|^\\s*(is|are)\\b|[.!।]\\s*(is|are)\\b|\\b(what|who|which|when|where|how|why|search|google|check|look up|safe|kya|kaun|kab|kahan|kaise)\\b|क्या|कौन|कब|कहाँ|कैसे"
     static let soundAlike = "\\b(pen|bin|ben|been|pinn|pinne)\\b"
+
+
+    /// Labels whose value is text, not digits.
+    static let textKeyword = "\\bpass\\s?(?:word|code|phrase)\\b|\\bpasswd\\b|\\bsecret code\\b|\\bkhufiya\\b|पासवर्ड"
+    /// Words that start a description of the secret, not the secret itself ("my password is not working").
+    static let notAValue: Set<String> = [
+        "what", "which", "who", "how", "where", "when", "why", "kya", "kaun", "kab", "kahan", "kaise", "kitna", "क्या", "कौन", "कहाँ", "कैसे",
+        "not", "nahi", "nahin", "नहीं", "wrong", "incorrect", "expired", "weak", "strong", "safe", "saved", "same", "changed", "forgotten",
+        "lost", "locked", "blocked", "stored", "working", "required", "needed", "too", "very", "yaad", "याद", "set", "reset", "in", "on",
+        "case", "sensitive", "different", "correct", "right", "ok", "okay", "fine", "it", "that", "this", "secret", "private",
+    ]
+
+    /// "my email password is purple elephant dance" → ("password", "purple elephant dance").
+    /// Only when the value has letters; a numeric value keeps the digit path.
+    static func textSecret(in text: String) -> (label: String, value: String)? {
+        let pattern = "(?:\(textKeyword))(?:\\s+[^\\s,;:=!?।]+){0,4}?\\s*(?:\\b(?:is|hai)\\b|['’]s\\b|:|=|है)\\s*([^,;!?।\\n]+)"
+        guard let re = Text.cache(pattern) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)), m.range(at: 1).location != NSNotFound else { return nil }
+        let keywordText = ns.substring(with: m.range).lowercased()
+        var v = ns.substring(with: m.range(at: 1))
+        if let dot = v.range(of: ". ") { v = String(v[..<dot.lowerBound]) }     // the next sentence
+        if let dot = v.range(of: "। ") { v = String(v[..<dot.lowerBound]) }
+        // "... is sunflower and my PIN is 4821": the value ends where a new clause starts.
+        if let re = Text.cache("\\s+(?:and|aur|or|but|also)\\s+(?:my|mera|meri|mere|the|it|i|please|remind|what|search)\\b"),
+           let cut = re.firstMatch(in: v, range: NSRange(location: 0, length: (v as NSString).length)) {
+            v = (v as NSString).substring(to: cut.range.location)
+        }
+        v = trimValue(v)
+        // "mera password sunflower hai" (marker last) is handled below.
+        guard !v.isEmpty else { return nil }
+        let first = Text.words(v).first ?? ""
+        if notAValue.contains(first) { return nil }
+        guard hasTextValue(v) else { return nil }
+        let label = Text.matches(keywordText, "secret code|khufiya") ? "secret code" : "password"
+        return (label, v)
+    }
+
+    /// Hindi word order: "mera password sunflower12 hai", "मेरा पासवर्ड नीला आसमान है".
+    static func textSecretTrailing(in text: String) -> (label: String, value: String)? {
+        let pattern = "(?:\(textKeyword))\\s+([^,;!?।\\n]+?)\\s+(?:\\bhai\\b|है)\\s*(?:[,;.!?।]|\\s+(?:aur|and|or|also|toh|phir)\\b|$)"
+        guard let re = Text.cache(pattern) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let keywordText = ns.substring(with: m.range).lowercased()
+        let v = trimValue(ns.substring(with: m.range(at: 1)))
+        let ws = Text.words(v)
+        guard !v.isEmpty, ws.count <= 4, !ws.contains(where: { notAValue.contains($0) }) else { return nil }
+        guard hasTextValue(v) else { return nil }
+        let label = Text.matches(keywordText, "secret code|khufiya") ? "secret code" : "password"
+        return (label, v)
+    }
+
+    static func hasTextValue(_ v: String) -> Bool {
+        SecretForms.hasLetter(NumberNormalizer.normalize(v, secretContext: true))
+    }
+
+    static func trimValue(_ s: String) -> String {
+        var v = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        while true {
+            let before = v
+            v = Text.replace(v, "\\s+(?:hai|है)$", with: "")
+            v = v.trimmingCharacters(in: CharacterSet(charactersIn: " .।\"'“”‘’").union(.whitespacesAndNewlines))
+            if v == before { break }
+        }
+        return v
+    }
+
+    /// Replaces every form, case-insensitively and not inside a longer word, with bullets.
+    static func maskAll(_ s: String, _ forms: [String]) -> String {
+        var out = s
+        for f in forms.sorted(by: { $0.count > $1.count }) where !f.isEmpty {
+            out = Text.replace(out, SecretForms.boundedPattern(f), with: String(repeating: "•", count: f.count))
+        }
+        return out
+    }
 
     public func process(_ input: String) -> Result {
         // "MyPin is 4821" (Whisper glues words) → "My Pin is 4821".
-        let text = Text.replace(input, "\\b(my|mera|meri|the|bank|atm|upi)(pin|password|passcode|otp)\\b", with: "$1 $2")
+        let text = Text.replace(input, "\\b(my|mera|meri|the|bank|atm|upi)(pin|password|passcode|passphrase|otp)\\b", with: "$1 $2")
         var label = Self.keyword(in: text)
         // "my pen is for eight to one": a PIN mis-heard, if 4+ digits follow.
         if label == nil, Text.matches(text, Self.soundAlike),
@@ -92,8 +171,32 @@ public final class SecretRedactor {
         let probe = NumberNormalizer.normalize(text, secretContext: true)
         var masked = text
         var found = [(label: String, value: String)]()
-        if context {
-            let runs = NumberNormalizer.digitRuns(normalized).filter { $0.count >= 2 }
+        // A text secret ("my email password is purple elephant dance", "Mango@Sunrise77"): the whole value is the secret.
+        let textSecret = Self.textSecret(in: text) ?? Self.textSecretTrailing(in: text)
+        var digitText = text
+        if let t = textSecret {
+            found.append(t)
+            partial[t.label] = nil
+            masked = Self.maskAll(masked, [t.value])
+            digitText = masked
+        }
+        // A text secret said again ("is purple elephant dance strong?", "Mango@Sunrise"): case-insensitive, any number form.
+        // Masked before the digit check, so "sunrise77" is not saved again as a 2-digit password.
+        var mentionsKnownText = false
+        let hays = [text, NumberNormalizer.normalize(text, secretContext: false), probe]
+        for secret in knownSecrets where SecretForms.hasLetter(secret) && SecretForms.mentioned(secret, in: hays) {
+            mentionsKnownText = true
+            let forms = SecretForms.variants(of: secret)
+            if !forms.contains(where: { SecretForms.mentioned(form: $0, in: [masked]) }) {
+                masked = NumberNormalizer.normalize(masked, secretContext: true)
+            }
+            masked = Self.maskAll(masked, forms)
+            digitText = masked
+        }
+        let digitSourceChanged = digitText != text
+        if context, !(textSecret != nil && (label ?? windowLabel) == textSecret!.label) {
+            let digitNormalized = digitSourceChanged ? NumberNormalizer.normalize(digitText, secretContext: true) : normalized
+            let runs = NumberNormalizer.digitRuns(digitNormalized).filter { $0.count >= 2 }
             if !runs.isEmpty {
                 let key = label ?? windowLabel
                 var value = ""
@@ -103,26 +206,83 @@ public final class SecretRedactor {
                     value = prev + runs.joined()               // second half of a split secret
                 }
                 if !value.isEmpty { partial[key] = value; found.append((key, value)) }
-                masked = normalized
+                masked = digitNormalized
                 for run in runs { masked = masked.replacingOccurrences(of: run, with: String(repeating: "•", count: run.count)) }
             }
         }
         // A secret said again, in any form ("remember 4821", "four eight two one"), is masked and flagged.
-        var mentionsKnown = false
+        var mentionsKnown = mentionsKnownText
         let probeRuns = NumberNormalizer.digitRuns(probe)
-        for secret in knownSecrets where secret.count >= 3 && probeRuns.contains(where: { $0.contains(secret) }) {
+        for secret in knownSecrets where secret.count >= 3 && !SecretForms.hasLetter(secret) && probeRuns.contains(where: { $0.contains(secret) }) {
             mentionsKnown = true
-            masked = probe
+            masked = digitSourceChanged ? NumberNormalizer.normalize(masked, secretContext: true) : probe
             for run in probeRuns where run.contains(secret) {
                 masked = masked.replacingOccurrences(of: run, with: String(repeating: "•", count: run.count))
             }
+        }
+        if let t = textSecret {
+            // Keep every form it may come back in: as said (lowercased) and with numbers as digits.
+            knownSecrets.insert(t.value.lowercased())
+            knownSecrets.insert(NumberNormalizer.normalize(t.value, secretContext: true).lowercased())
         }
         // Long digit runs (6+) look like OTPs or account numbers: mask them for display.
         for run in NumberNormalizer.digitRuns(masked) where run.count >= 6 {
             masked = masked.replacingOccurrences(of: run, with: String(repeating: "•", count: run.count))
         }
-        let asks = label != nil && found.isEmpty && questionish
+        // Only "what's my PIN" style requests ask for the saved value; "how do I change my password" does not.
+        let retrieval = "\\b(what('s| is)|tell me|say|read( out)?|batao|bata do|bolo|yaad dilao)\\b.{0,25}\\b(my|mera|meri|mere)\\b.{0,20}\\b(pin|password|passcode|otp|cvv|code)\\b|\\b(my|mera|meri)\\b.{0,20}\\b(pin|password|passcode|otp|cvv|code)\\b.{0,15}\\b(kya (hai|tha)|batao|bolo|bata do|what is|again)\\b|मेरा .{0,15}(पिन|पासवर्ड).{0,10}(क्या|बताओ)"
+        let asks = label != nil && found.isEmpty && Text.matches(text, retrieval)
         return Result(masked: masked, normalized: normalized, secrets: found, keywordLabel: label,
                       windowOpen: windowApplies, asksForSecret: asks, mentionsKnownSecret: mentionsKnown && found.isEmpty)
+    }
+}
+
+/// The forms a saved text secret may come back in, and a case-insensitive check for them.
+public enum SecretForms {
+    public static func hasLetter(_ s: String) -> Bool { s.contains { $0.isLetter } }
+
+    static func collapse(_ s: String) -> String {
+        Text.replace(s, "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Lowercased forms worth matching for a text secret: as said, numbers as digits, without spaces,
+    /// "@" said as "at", the letter part without trailing digits ("mango@sunrise"), and mixed pieces ("sunrise77").
+    /// Empty for a digit-only secret (those use the digit-run checks).
+    public static func variants(of secret: String) -> [String] {
+        guard hasLetter(secret) else { return [] }
+        let lower = collapse(secret.lowercased())
+        let norm = collapse(NumberNormalizer.normalize(lower, secretContext: true).lowercased())
+        var out = Set<String>()
+        for v in [lower, norm] {
+            if v.count >= 4 { out.insert(v) }
+            let squeezed = v.replacingOccurrences(of: " ", with: "")
+            if squeezed.count >= 6 { out.insert(squeezed) }
+            if v.contains("@") { out.insert(collapse(v.replacingOccurrences(of: "@", with: " at "))) }
+            let stem = v.trimmingCharacters(in: CharacterSet.letters.inverted)
+            if stem.count >= 5, stem != v, SecretRedactor.keyword(in: stem) == nil {
+                out.insert(stem)
+                if stem.contains("@") { out.insert(collapse(stem.replacingOccurrences(of: "@", with: " at "))) }
+            }
+            for piece in v.components(separatedBy: CharacterSet.alphanumerics.inverted) where piece.count >= 6
+                && piece.contains(where: \.isLetter) && piece.contains(where: \.isNumber) {
+                out.insert(piece)
+            }
+        }
+        return out.filter { $0.count >= 4 && hasLetter($0) }.sorted { $0.count > $1.count }
+    }
+
+    /// A pattern for one form: case-insensitive (Text uses that), not inside a longer word.
+    static func boundedPattern(_ form: String) -> String {
+        "(?<![\\p{L}\\p{M}])" + NSRegularExpression.escapedPattern(for: form) + "(?![\\p{L}\\p{M}])"
+    }
+
+    static func mentioned(form: String, in hays: [String]) -> Bool {
+        let p = boundedPattern(form)
+        return hays.contains { Text.matches(collapse($0), p) }
+    }
+
+    /// True if any form of this text secret appears in any of the given texts.
+    public static func mentioned(_ secret: String, in hays: [String]) -> Bool {
+        variants(of: secret).contains { mentioned(form: $0, in: hays) }
     }
 }

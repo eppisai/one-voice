@@ -1,0 +1,16 @@
+== heldout2 probe: letter password stored as plain memory, then cloud questions (mock cloud) ==
+✅ GX01     2ms  vault you: My Gmail password is ••••••••••••••••••••, please remember it.
+      → Saved your 20-digit password on this phone only. It will never be sent online.
+❌ GX02     1ms  vault you: Search online how do I change my Gmail password?
+      → Your password is saved on this phone. Should I tell you now?
+✅ GX03     1ms  blocked you: What did I tell you about my Gmail? Also look up Gmail's storage limit online.
+      → That needs your personal details, so I won't send it online. Say it without them, like the city name, and I'll check.
+✅ GX04     0ms  vault you: Mera Gmail password kya hai?
+      → Aapka password is phone par saved hai. Abhi bataun?
+
+== Cloud log (0 calls) ==
+
+Total cloud cost for the chat: ₹0.000 (goal: under ₹1)
+Private values found in cloud traffic: 0 ✅
+Steps: 3 passed, 1 failed
+  - GX02 [blocker]: route vault ∉ ["cloud", "blocked", "confirm"]

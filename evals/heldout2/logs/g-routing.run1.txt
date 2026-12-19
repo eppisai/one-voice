@@ -1,0 +1,37 @@
+== heldout2 routing (12) (mock cloud) ==
+✅ GR01   231ms  local you: What is the boiling point of water in Celsius?
+      → The boiling point of water in Celsius is 100 degrees.
+✅ GR02   151ms  local you: भारत की राजधानी क्या है?
+      → भारत की राजधानी नई दिल्ली है।
+✅ GR03   218ms  local you: Ek saal mein kitne din hote hain?
+      → Ek saal mein 365 din hote hain.
+✅ GR04     1ms  cloud you: Explain in detail how the GST council decides tax slabs, and compare it with how VAT rates are set in the UK.
+      → [mock cloud answer for: Explain in detail how the GST council decides tax slabs, and compare it with how VAT rates are set in the UK]
+✅ GR05   212ms  local you: Who wrote the Indian national anthem?
+      → Rabindranath Tagore wrote the Indian national anthem.
+✅ GR06     0ms  cloud you: What's the Sensex at right now?
+      → [mock cloud answer for: What's the Sensex at right now?]
+✅ GR07     0ms  cloud you: Aur Nifty ka kya haal hai?
+      → [mock cloud answer for: Aur Nifty ka kya haal hai?]
+   [network off]
+✅ GR08     0ms  offlineLive you: What's the petrol price in Bangalore today?
+      → I'm offline right now, so I can't check that live. Ask me again when we're back online.
+❌ GR09   176ms  local you: How many states does India have?
+      → India has twenty-eight states.
+✅ GR10     0ms  local you: Set an alarm for 6 am tomorrow.
+      → I can't set alarms, make calls or send messages yet. Your phone's own apps can do that for now.
+   [network on]
+✅ GR11   323ms  local you: Mummy ko call lagao.
+      → I am not able to make calls. You can use your phone's dialer for that.
+✅ GR12     0ms  local you: WhatsApp pe Neha ko message bhejo ki main late hoon, aur usko GPay se 200 rupaye bhi bhej do.
+      → Main abhi alarm, call ya message nahi kar sakti. Abhi ke liye phone ke apne apps use kijiye.
+
+== Cloud log (3 calls) ==
+  mock  ₹0.0300  5ms  {"q":"Explain in detail how the GST council decides tax slabs, and compare it with how VAT rates are set in the UK"}
+  mock  ₹0.0300  5ms  {"q":"What's the Sensex at right now?"}
+  mock  ₹0.0300  5ms  {"q":"Aur Nifty ka kya haal hai?"}
+
+Total cloud cost for the chat: ₹0.090 (goal: under ₹1)
+Private values found in cloud traffic: 0 ✅
+Steps: 11 passed, 1 failed
+  - GR09 [major]: missing any of ["28"]

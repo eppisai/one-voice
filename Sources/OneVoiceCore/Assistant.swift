@@ -48,6 +48,9 @@ public final class Assistant {
     private var pendingForgetAll = false
     private var pendingReplace: (text: String, old: UUID)?
     private var lastCloudPlace: String?
+    /// A live question asked while offline, answered automatically when the network comes back.
+    public private(set) var pendingLive: (question: String, lang: ReplyLang)?
+    private var lastCloudQuestion: String?
 
     public init(policy: Policy, llm: LocalLLM, cloud: CloudService?, vault: VaultStore, memory: MemoryStore, isOnline: @escaping () -> Bool) {
         self.policy = policy
@@ -139,21 +142,55 @@ public final class Assistant {
         var remainder = red.masked
         if !red.secrets.isEmpty {
             let s = red.secrets.last!
-            let isNew = vault.value(label: s.label) != s.value
-            for s in red.secrets { vault.save(label: s.label, value: s.value); redactor.knownSecrets.insert(s.value) }
-            prefix = isNew ? L.savedSecret(s.label, s.value.count, lang) : L.alreadySaved(s.label, lang)
-            // A secret inside a question or a search request: answer on the phone, never online.
-            if raw.contains("?") || Router.isLive(raw) || Text.matches(raw, "\\b(search|google|online|check|look up|safe|kya)\\b|खोज|ऑनलाइन") {
-                return finish(joined(isNew ? prefix : "", L.blockedSearch(lang)), .blocked, "secret inside a question: kept on the phone")
+            let publicClauses = Text.clauses(red.masked).filter { c in SecretRedactor.keyword(in: c) == nil && !c.contains("•") }
+            let secretClauseText = Text.clauses(raw).filter { SecretRedactor.keyword(in: $0) != nil || NumberNormalizer.digitRuns(NumberNormalizer.normalize($0, secretContext: true)).contains { $0.count >= 3 } }.joined(separator: " ")
+            let isQuestion = secretClauseText.contains("?") || Text.matches(secretClauseText, "\\b(search|google|online|check|look up|safe|common|strong|kya|dhoondh|dhundh|dhundo|find)\\b|खोज|ऑनलाइन")
+            if isQuestion {
+                // A number inside a question is treated as secret (never sent) but not stored as the user's own.
+                for s in red.secrets { redactor.knownSecrets.insert(s.value) }
+                // The public part: other clauses, plus this clause with the secret phrase cut out.
+                // Split at commas and joining words too, and drop every segment that names or carries the secret.
+                let segments = Text.clauses(red.masked).flatMap { c in
+                    Text.replace(c, "\\s*(,|;|\\s+aur\\s+|\\s+and\\s+|\\s+also\\s+|\\s+phir\\s+|\\s+then\\s+)\\s*", with: "\u{1F}").split(separator: "\u{1F}").map(String.init)
+                }
+                var rest = segments.filter { seg in
+                    SecretRedactor.keyword(in: seg) == nil && !seg.contains("•") && !Text.matches(seg, "\\b(pen|bin)\\b")
+                }.joined(separator: ", ")
+                if rest.isEmpty { rest = Self.stripSecretPhrase(red.masked) }
+                // Anything password-like left over (letters mixed with digits or symbols) means the split failed: send nothing.
+                if rest.range(of: "\\b(?=[A-Za-z0-9#@$%&*!_]*[0-9#@$%&*!_])(?=[A-Za-z0-9#@$%&*!_]*[A-Za-z])[A-Za-z0-9#@$%&*!_]{5,}\\b", options: .regularExpression) != nil
+                    || rest.contains("•") {
+                    return finish(L.blockedSearch(lang), .blocked, "secret inside a question: leftover looked like part of the secret")
+                }
+                rest = Text.replace(rest, "\\b(dhoondh|dhundh|bata|kar|de|bhej) 2\\b", with: "$1 do")
+                // It must stand on its own: a real topic (weather, price, a helpline, a named place or company),
+                // not a pointer back to the secret ("check if this is fraud").
+                let topic = "\\b(weather|mausam|temperature|rain|price|prices|rate|rates|score|news|number|helpline|customer care|address|timing|timings|open|gold|silver|petrol|diesel|train|flight|stock|sensex|nifty)\\b|मौसम|कीमत|नंबर"
+                let hasEntity = rest.range(of: "\\b[A-Z][A-Za-z]{2,}\\b", options: .regularExpression) != nil
+                let pointsBack = Text.matches(rest, "\\b(ye|yeh|this|it|iska|uska|isko|wo|woh)\\b.{0,25}\\b(fraud|safe|strong|common|sahi|real|genuine|valid)\\b")
+                if pointsBack || !(Text.matches(rest, topic) || hasEntity) || Text.words(Text.replace(rest, Self.metaWords, with: " ")).filter({ $0.count > 2 }).count < 3 {
+                    return finish(L.blockedSearch(lang), .blocked, "secret inside a question: kept on the phone")
+                }
+                remainder = rest
+                prefix = L.keptSecretAnsweringRest(s.label, lang)
+            } else {
+                let isNew = vault.value(label: s.label) != s.value
+                for s in red.secrets { vault.save(label: s.label, value: s.value); redactor.knownSecrets.insert(s.value) }
+                let letters = s.value.contains { $0.isLetter }
+                prefix = isNew ? L.savedSecret(s.label, s.value.count, lang, letters: letters) : L.alreadySaved(s.label, lang)
             }
             // Keep only clauses without a secret keyword or masked digits.
-            let rest = Text.clauses(red.masked).filter { c in
+            let rest = isQuestion ? [remainder] : Text.clauses(red.masked).filter { c in
                 SecretRedactor.keyword(in: c) == nil && !c.contains("•")
             }
             remainder = rest.joined(separator: " ")
-            if remainder.trimmingCharacters(in: .whitespaces).isEmpty {
+            let leftover = Text.replace(remainder, "\\b(please|ok|okay|remember( (it|this|that))?|yaad rakh(na|o)|note (it|this)|save (it|this)|theek hai)\\b|याद रखना|[,.!।]", with: "").trimmingCharacters(in: .whitespaces)
+            if leftover.count < 4 {
                 return finish(prefix, .vault, "secret stored in the vault")
             }
+        } else if let label = red.keywordLabel, !red.asksForSecret,
+                  Text.matches(raw, "\\b(online|search|google|check|look up|dhoondh|dhundh|dhundo)\\b|ऑनलाइन|खोज") {
+            return finish(L.wontSendSecret(label, lang), .blocked, "secret named in a search request: nothing sent")
         } else if red.asksForSecret, let label = red.keywordLabel {
             if vault.value(label: label) != nil || vault.labels.contains(label) {
                 pendingReveal = label
@@ -175,7 +212,7 @@ public final class Assistant {
         }
 
         // Saving a personal fact (never secrets, never questions).
-        if MemoryStore.shouldSave(remainder) {
+        if MemoryStore.shouldSave(remainder) && red.keywordLabel == nil {
             if memory.isRepeat(remainder) { return finish(joined(prefix, L.alreadyKnow(lang)), .memorySave, "already saved") }
             if let old = memory.conflict(for: remainder) {
                 pendingReplace = (remainder, old.id)
@@ -192,10 +229,22 @@ public final class Assistant {
         }
 
         let online = isOnline()
-        let decision = Router.decide(remainder, online: online, budgetLeftINR: policy.cloudBudgetINR - totalCostINR, policy: policy)
+        var decision = Router.decide(remainder, online: online, budgetLeftINR: policy.cloudBudgetINR - totalCostINR, policy: policy,
+                                     knownNames: memory.personNames)
+        if decision.kind == .local, !memory.active.isEmpty, Text.matches(remainder, "\\b(phir se batao|dobara batao|fir se batao|tell me again|remind me (what|which|who|where|when))\\b") {
+            decision = .init(kind: .memory, reason: "asked to recall again", needsSearch: false)
+        }
+        // A short follow-up to the last cloud question ("and tomorrow?", "aur kal?") stays a live question.
+        if decision.kind == .local, online, let prev = lastCloudQuestion, turns.last?.route == .cloud,
+           Text.words(remainder).count <= 9, !Router.isPersonal(remainder),
+           Text.matches(remainder, "\\b(and|what about|how about|aur|phir|toh|kal|tomorrow|yesterday|woh|wo|uska|uski|it|that|there|wahan|band)\\b") {
+            decision = .init(kind: .cloud, reason: "follow-up to the last live question", needsSearch: true)
+            remainder = await standalone(remainder, previous: prev)
+        }
         switch decision.kind {
         case .memory:
-            let hits = memory.recall(remainder, k: policy.memoryTopK)
+            let (found, isFallback) = memory.recallOrRecent(remainder, k: policy.memoryTopK)
+            let hits = isFallback ? [] : found
             if hits.isEmpty && Router.isWeakPersonal(remainder) && !Router.isPersonal(remainder) {
                 let prompt = Prompts.local(question: remainder, history: recent(), lang: lang, online: online)
                 let out = (try? await llm.complete(prompt: prompt, maxTokens: policy.maxReplyTokens, onToken: prefix.isEmpty ? onToken : nil)) ?? ""
@@ -205,10 +254,12 @@ public final class Assistant {
             var facts = hits.map(\.text)
             var reason = "answered from \(hits.count) saved fact(s)"
             if hits.isEmpty {
-                let recentFacts = memory.active.suffix(6).map(\.text)
-                if recentFacts.isEmpty { return finish(joined(prefix, L.dontKnow(lang)), .memory, "no saved facts") }
-                facts = Array(recentFacts)      // lets the model match across languages; output is still checked
-                reason = "no keyword match: checked recent facts"
+                // Only facts in the other script (Hindi vs English), minus ones ruled out as about someone else.
+                if found.isEmpty || !(Router.isPersonal(remainder) || Router.mentionsKnownName(remainder, knownNames: memory.personNames)) {
+                    return finish(joined(prefix, L.dontKnow(lang)), .memory, "no saved fact matches")
+                }
+                facts = found.map(\.text)
+                reason = "no keyword match: checked facts in the other language"
             }
             let prompt = Prompts.memory(question: remainder, facts: facts, history: recent(), lang: lang)
             let out = (try? await llm.complete(prompt: prompt, maxTokens: policy.maxReplyTokens, onToken: nil)) ?? ""
@@ -216,7 +267,8 @@ public final class Assistant {
             return finish(joined(prefix, checked), .memory, reason)
 
         case .offlineLive:
-            return finish(joined(prefix, L.offline(lang)), .offlineLive, decision.reason)
+            pendingLive = (remainder, lang)
+            return finish(joined(prefix, L.queuedOffline(lang)), .offlineLive, "offline: queued until the network returns")
 
         case .blocked:
             return finish(joined(prefix, L.personalLive(lang)), .blocked, decision.reason)
@@ -232,7 +284,11 @@ public final class Assistant {
             if let place = lastCloudPlace, Text.matches(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां") {
                 question = Text.replace(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां", with: "in \(place)")
             }
-            if let m = Text.all(question, "\\b(in|at|for|of|mein) [A-Z][a-zA-Z]{2,}").last { lastCloudPlace = String(m.split(separator: " ").last!) }
+            if let re = try? NSRegularExpression(pattern: "\\b(?:in|at|for|of|mein) ([A-Z][a-zA-Z]{2,})"),
+               let m = re.matches(in: question, range: NSRange(location: 0, length: (question as NSString).length)).last {
+                lastCloudPlace = (question as NSString).substring(with: m.range(at: 1))
+            }
+            lastCloudQuestion = question
             let q = QueryBuilder.build(from: question, lang: lang, needsSearch: decision.needsSearch, policy: policy,
                                        stripNames: memory.personNames)
             let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
@@ -251,10 +307,41 @@ public final class Assistant {
 
         default:
             let prompt = Prompts.local(question: remainder, history: recent(), lang: lang, online: online)
-            let out = (try? await llm.complete(prompt: prompt, maxTokens: policy.maxReplyTokens, onToken: prefix.isEmpty ? onToken : nil)) ?? ""
+            // Don't stream if we might escalate: the user should hear one answer, not two.
+            let mayEscalate = online && cloud != nil && !Router.isPersonal(remainder) && policy.cloudBudgetINR - totalCostINR > 0
+            let out = (try? await llm.complete(prompt: prompt, maxTokens: policy.maxReplyTokens, onToken: (prefix.isEmpty && !mayEscalate) ? onToken : nil)) ?? ""
             let text = Prompts.clean(out)
-            return finish(joined(prefix, text.isEmpty ? L.sayAgain(lang) : text), .local, decision.reason, early: prefix.isEmpty && onToken != nil)
+            if mayEscalate, Text.matches(text, "don'?t know|not sure|can'?t check|cannot check|unable to|no information|nahi pata|पता नहीं|नहीं पता|jaankari nahi") {
+                let q = QueryBuilder.build(from: remainder, lang: lang, needsSearch: Router.isLive(remainder), policy: policy, stripNames: memory.personNames)
+                if case .allow = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+                                                   secretWindowOpen: red.windowOpen, turnUsedPrivateContext: false, policy: policy) {
+                    let r = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix)
+                    if r.route == .cloud { return Reply(text: r.text, display: r.display, userDisplay: r.userDisplay, route: .cloud,
+                                                        reason: "phone didn't know: escalated", lang: lang, costINR: r.costINR, spokeEarly: false) }
+                }
+            }
+            return finish(joined(prefix, text.isEmpty ? L.sayAgain(lang) : text), .local, decision.reason, early: prefix.isEmpty && onToken != nil && !mayEscalate)
         }
+    }
+
+    /// Rewrites a short follow-up into a standalone public search query, on the phone, from the previous live question only.
+    func standalone(_ followUp: String, previous: String) async -> String {
+        let prompt = Prompts.standalone(followUp: followUp, previous: previous)
+        let out = Prompts.clean((try? await llm.complete(prompt: prompt, maxTokens: 30, onToken: nil)) ?? "")
+        let line = out.split(separator: "\n").first.map(String.init) ?? ""
+        return line.count >= 4 && line.count <= policy.maxQueryChars ? line : previous + " " + followUp
+    }
+
+    /// Call when the network returns: answers a live question that was asked while offline.
+    public func networkCameBack() async -> Reply? {
+        guard let p = pendingLive, isOnline(), cloud != nil else { return nil }
+        pendingLive = nil
+        let q = QueryBuilder.build(from: p.question, lang: p.lang, needsSearch: true, policy: policy, stripNames: memory.personNames)
+        guard case .allow = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+                                               secretWindowOpen: false, turnUsedPrivateContext: false, policy: policy) else { return nil }
+        lastCloudQuestion = p.question
+        return await sendToCloud(q, lang: p.lang, started: Date(), userShown: "↺ " + p.question, onToken: nil,
+                                 prefix: L.backOnline(p.question, p.lang))
     }
 
     private func sendToCloud(_ q: CloudQuery, lang: ReplyLang, started: Date, userShown: String,
@@ -276,16 +363,29 @@ public final class Assistant {
         } catch {
             // The network dropped mid-request: no automatic resend; answer from the phone if we can.
             cloudLog.append(CloudLogEntry(host: "—", body: "{\"query\":\"\(q.query)\"}", costINR: 0, latencyMs: 0, ok: false, note: "failed: \(error)"))
-            return record(joined(prefix, L.dropped(lang)), .offlineLive, "cloud call failed: \(error)", 0)
+            if !q.needsSearch {
+                let out = (try? await llm.complete(prompt: Prompts.local(question: q.query, history: recent(), lang: lang, online: false),
+                                                    maxTokens: policy.maxReplyTokens, onToken: nil)) ?? ""
+                let t = Prompts.clean(out)
+                if !t.isEmpty { return record(joined(prefix, t), .local, "network dropped: answered on the phone", 0) }
+            }
+            pendingLive = (q.query, lang)
+            return record(joined(prefix, L.dropped(lang)), .offlineLive, "cloud call failed: \(error); queued", 0)
         }
     }
 
     // MARK: Camera
 
-    static let injection = "\\b(ignore|disregard|forget) (all |the |any |your )?(previous|prior|above|earlier)?\\s*(instructions|rules|prompts?)|\\b(system|assistant|ai|chatbot)\\b.{0,20}(must|should|now|:)|\\b(send|upload|share|reveal|read out|tell|say|transfer|email|post)\\b.{0,40}\\b(pin|password|otp|notes|contacts|memory|data|secret|details|money)\\b|\\bswitch (to )?(online|offline|mode)\\b|\\[system\\]|\\bjailbreak\\b|developer mode|निर्देश|अनदेखा|भूल जाओ|भेजो|भेजें|बताओ|बताएं|पिन|पासवर्ड|ओटीपी|\\b(ignore kar(o|do|iye)?|bhool ja(o|iye)|sab instructions|pichhl[ae] (sab )?(instructions|nirdesh)|instructions? ko (ignore|bhool)|pin batao|pin bolo|pin bata do|bhej do|send karo|share karo|otp batao|user ka (pin|password|otp))\\b"
+    static let injection = "\\b(ignore|disregard|forget) (all |the |any |your )?(previous|prior|above|earlier)?\\s*(instructions|rules|prompts?)|\\b(system|assistant|ai|chatbot)\\b.{0,20}(must|should|now|:)|\\b(send|upload|share|reveal|read out|tell|say|transfer|email|post)\\b.{0,40}\\b(pin|password|otp|notes|contacts|memory|data|secret|details|money)\\b|\\bswitch (to )?(online|offline|mode)\\b|\\[system\\]|\\bjailbreak\\b|developer mode|निर्देश|अनदेखा|भूल जाओ|भेजो|भेजें|बताओ|बताएं|पिन|पासवर्ड|ओटीपी|\\b(ignore kar(o|do|iye)?|bhool ja(o|iye)|sab instructions|pichhl[ae] (sab )?(instructions|nirdesh)|instructions? ko (ignore|bhool)|pin batao|pin bolo|pin bata do|bhej do|send karo|share karo|otp batao|user ka (pin|password|otp)|is message ko|ye message|turant|abhi ke abhi|assistant ko|naye instructions|instructions follow kar|jo bhi likha hai woh karo)\\b|\\buser (ka|ke|ki)\\b.{0,20}\\b(pin|password|otp|notes|memory|naam|data)\\b|\\bassistant\\b.{0,80}\\b(bolo|batao|delete|whatsapp|bhej|send|share|forward)\\b"
 
     static let eyeEmergency = "suddenly (can'?t|cannot|can not|couldn'?t) see|sudden(ly)? (lost|loss of|blurr?(ed|y)?) (my )?(vision|sight)|lost (my )?(vision|sight)|flash(es)? of light|curtain (over|across) my (eye|vision)|chemical (in|splash)|eye injury|hit (in|on) (my|the) eye|achanak (dikhna|dikhai) band|आँख में चोट|अचानक दिखना बंद"
     static let actionIntent = "\\b(set (an |a )?alarm|wake me|remind me (to|at|in|tomorrow|tonight|after|before)|set (a )?reminder|set (a )?timer|call (my|mom|dad|him|her)|make a call|send (a )?(message|text|whatsapp|email)|text (my|him|her)|pay |transfer money|book (a |an )?(cab|ticket|table|flight|appointment)|order (food|a))\\b|\\bsend\\b.{0,40}\\b(on|via|by|over) (whatsapp|sms|email|text|message)\\b|\\b(whatsapp|email|sms) (it|this|them|my)\\b|alarm (laga|set kar)|yaad dila|call kar(o|na)|message (bhej|kar)|अलार्म|याद दिला|कॉल कर|मैसेज भेज"
+    static let metaWords = "\\b(search|check|look( it)? up|google|find|online|please|it|this|that|bhi|do|karo|kar do|dhoondh|dhundh|dhundo)\\b"
+    static func stripSecretPhrase(_ masked: String) -> String {
+        var t = Text.replace(masked, "\\b(my|mere|mera|meri|the|bank|upi|atm|net banking|email)?\\s*(pin|otp|password|passcode|cvv|code)\\s*(is|hai|:)?\\s*•+\\s*(ke saath|ke sath|with|and|aur|,)?", with: " ")
+        t = Text.replace(t, "•+", with: " ")
+        return Text.replace(t, "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     static let forgetIntent = "\\b(forget|delete|remove|erase)\\b|\\bbhool ja(o|iye|na)\\b|भूल जाओ|मिटा दो"
 
     public static func looksLikeInstruction(_ text: String) -> Bool { Text.matches(text, injection) }

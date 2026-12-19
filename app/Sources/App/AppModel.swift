@@ -65,7 +65,15 @@ final class AppModel: ObservableObject {
             DispatchQueue.main.async { self?.speaker.say(L.checking(lang)) }
         }
         online = net.online
-        net.onChange = { [weak self] ok in self?.online = ok; self?.log(["event": "network", "online": ok]) }
+        net.onChange = { [weak self] ok in
+            guard let self else { return }
+            self.online = ok
+            self.log(["event": "network", "online": ok])
+            // Back online: answer the live question that was asked while offline, out loud, in the same voice.
+            if ok { Task { @MainActor in
+                if let r = await self.assistant.networkCameBack() { self.speaker.say(r.text); self.record(r) }
+            } }
+        }
         speaker.onStartSpeaking = { [weak self] in
             DispatchQueue.main.async { if self?.firstWordAt == nil { self?.firstWordAt = Date() } }
         }
@@ -207,7 +215,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func record(_ r: Reply) {
+    func record(_ r: Reply) {
         let ms = Int(Date().timeIntervalSince(replyStart) * 1000)
         if r.route == .vault, r.display != r.text { revealText = r.display }
         lines.append(ChatLine(user: r.userDisplay, reply: r.display, route: r.route, reason: r.reason, ms: ms, firstWordMs: nil, costINR: r.costINR))

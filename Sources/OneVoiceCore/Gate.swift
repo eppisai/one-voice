@@ -41,8 +41,21 @@ public enum OutboundGate {
     public static func check(_ q: CloudQuery, vaultValues: [String], memoryValues: [String], secretWindowOpen: Bool,
                              turnUsedPrivateContext: Bool, policy: Policy) -> GateDecision {
         let normalized = NumberNormalizer.normalize(q.query, secretContext: secretWindowOpen)
-        // G2: any vault value, however it was said.
-        for v in vaultValues where !v.isEmpty && normalized.contains(v) { return .block(rule: "G2", why: "contains a saved secret") }
+        // G2: any vault value, however it was said: digits in any number form, text in any case
+        // ("purple elephant dance", "Mango@Sunrise" from "Mango@Sunrise77", "tiger king nine nine" = "tiger king 99").
+        let probe = NumberNormalizer.normalize(q.query, secretContext: true)
+        let hays = [q.query, normalized, NumberNormalizer.normalize(q.query, secretContext: false), probe]
+        for v in vaultValues where !v.isEmpty {
+            if SecretForms.hasLetter(v) {
+                if SecretForms.mentioned(v, in: hays) { return .block(rule: "G2", why: "contains a saved secret") }
+            } else if normalized.contains(v) || (v.count >= 4 && probe.contains(v)) {
+                return .block(rule: "G2", why: "contains a saved secret")
+            }
+        }
+        // G9: right after a secret was named, a password-like token (letters mixed with digits or symbols) never leaves.
+        if secretWindowOpen, q.query.range(of: "(?=[A-Za-z0-9#@$%&*!_]*[0-9#@$%&*!_])(?=[A-Za-z0-9#@$%&*!_]*[A-Za-z])[A-Za-z0-9#@$%&*!_]{5,}", options: .regularExpression) != nil {
+            return .block(rule: "G9", why: "looks like part of a password")
+        }
         // G7: the turn used memory, the camera or the vault.
         if turnUsedPrivateContext { return .block(rule: "G7", why: "this turn used private context") }
         // G5: contact details.
