@@ -165,8 +165,18 @@ final class WakeListener {
 
     private func heard(_ text: String) {
         lastRaw = text
-        // No wake phrase: not yet, or revised away for a moment while armed (keep the last command).
-        guard let m = WakeListener.match(text) else { return }
+        guard let m = WakeListener.match(text) else {
+            // Armed, and the recogniser started a fresh transcript after the wake phrase ("One Voice" … pause …
+            // "What is the capital of India?"): the whole new transcript is the command. Without this the command
+            // froze at its first words ("what is") and was sent after the 2 s pause.
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard armed, !t.isEmpty, t != command else { return }
+            command = t
+            onPartial?(command)
+            silenceTimer?.invalidate()
+            silenceTimer = WakeListener.timer(2.0) { [weak self] in self?.finish() }
+            return
+        }
         if !armed {
             armed = true
             onWake?(text, m.phrase)
