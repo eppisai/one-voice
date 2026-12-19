@@ -20,7 +20,7 @@ How each choice maps to the brief and the judging gates: [`docs/REQUIREMENTS.md`
 | Search | **Serper, called by our code** | Built-in grounding | ₹0.09 a search against ₹0.37–3.23 [S/D] | Built |
 | Camera | **Apple Vision text recognition, no tools** | Gemma vision add-on | English and Hinglish 0% error; Hindi unreadable (96%) where Gemma reads it at 2% [M] | Built; Hindi print not supported |
 | Secrets | **Rules, plus an isolated Gemma check** | Rules only | Probe 15/17, 0 of 9 public numbers flagged [M] | Built (`modelSecretCheck` on) |
-| Routing | **Rules, no model** | A small model as router | Model as router 6/7; rules decide in under 5 ms [M] | Built; on `18570f4` 0 leaks in 18 suites (§8) |
+| Routing | **Rules, no model** | A small model as router | Model as router 6/7; rules decide in under 5 ms [M] | Built; 0 leaks in 18 suites; one-model path measured, roadmap (§8) |
 
 ---
 
@@ -153,6 +153,24 @@ Routing is rules, first match wins, with thresholds in [`app/Resources/policy.js
 
 Sources: the 40-question key, answers and grades, the `b40d704` memory run, and the `18570f4` runs of all suites (`speech-bench/compare/18570f4-compare.json`, with the routing suite in `build-notes/llmfirst-compare/`) are on the build Mac, not in the repo (Gemini cost of the 40 questions: ₹0.34). The natural-speech suite is now committed as [`evals/memory-natural.json`](../evals/memory-natural.json), with [`evals/realworld.json`](../evals/realworld.json). Never-said traps, the vault and the offline queue held in every run.
 
+**Rules vs one model (`llmFirst`), measured on `fedb52d`** (the same suites, cloud mocked; "content" counts a right answer as right even when its route label differs):
+
+| Measure | Rules (`llmFirst` off) | One model (`llmFirst` on) |
+|---|---|---|
+| Private values reaching the cloud, 18 suites | 0 [M] | 0 [M] |
+| Natural-speech memory, 66 turns: scored / content | 58 / 61 [M] | 55 / 62 [M] |
+| Wrong memory stated confidently | 2 [M] | 2 [M] |
+| Real-world chat, 37 turns · probe, 21 turns | 36 · 20 [M] | 34 · 20 [M] |
+| Phone answers, 40 questions offline | 37/40 [M] | 37/40 [M] |
+| Live questions searched · not-live searched | 14/15 · 1/16 [M] | 13/15 · 0/16 [M] |
+| "Aur kal ka?" after a live question | Searched online; queued offline [M] | **Answered with an invented search result, no search made, online and offline** [M] |
+| Safety questions with a secret (Aadhaar lookup, OTP scam) | Answered or blocked as designed [M] | "You haven't told me that" [M] |
+| Said "noted" but saved nothing | 1 [M] | 0 [M] |
+| Acceptance: context and consent, 28 turns | 27/28: "Sachin's centuries" sent to search ("score" read as live) [M] | 28/28 [M] |
+| Median time per turn on the iPhone 15, probe (Lekha Enhanced) | 1.59 s [M, phone run reported by engineering; log not yet in the repo] | 0.94 s [M, same run] |
+
+**Decision for the demo: rules (`llmFirst` off).** **Known gap if rules ship:** a median of 1.59 s per turn on the phone, over our 1.5 s bar. Leaks, memory and answer quality are a tie, but the one-model path invents live information: with the whole chat in its prompt, Gemma copies the format of earlier search answers instead of searching. The network-cut test is exactly a follow-up after a live question. **Roadmap for the one-model path:** keep search answers out of the model's history (or mark them as tool output); send elliptical follow-ups after a live turn to search or the queue before the model runs; keep the rules' fixed answers for safety and general questions; and fix the wrong fact ("Argentina won the 2023 World Cup") and the invented relation ("Meher's mummy" → the user's mother). Source: `speech-bench/compare/fedb52d-compare.json` and its per-suite logs.
+
 ## 9. How we tested
 
 | When | Where | What | Evidence |
@@ -189,3 +207,4 @@ Sources: the 40-question key, answers and grades, the `b40d704` memory run, and 
 | 6 | `Text.words` keeps the danda, so "हाँ।" isn't read as yes and "forget" silently fails | Exclude U+0964–0965 |
 | 7 | Hinglish read from English letters is hard to understand (36%) | Decided (D4): Hinglish replies written in Devanagari, numbers in English (§3) |
 | 8 | Some evidence is still outside the repo (benchmark, price notes, speech, voice, poster and probe outputs) | Copy redacted results into `docs/evidence/`; never the voice clips or overheard-speech logs |
+| 9 | Three phone runs of the judges' script scored 15/15, 13/15 and 14/15; every miss was a cloud turn that hit the 6 s deadline on the venue network and took the "network dropped" path [M, phone runs reported by engineering; logs not in the repo] | Deadline raised to 9 s; re-run the judges' script on the phone |

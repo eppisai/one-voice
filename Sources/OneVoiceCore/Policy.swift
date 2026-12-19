@@ -14,7 +14,7 @@ public struct Policy: Codable, Sendable {
     public var selfCheckRoute = false       // off: regressed the Mac suites (19 Dec); the on-phone answer starts with [answer]/[escalate]; escalate → cloud model or queue
     public var llmFirst = false               // one model: Gemma holds the conversation; rules only for privacy, camera and sums
     public var autoEscalate = false           // D1: off. The phone offers "Want me to check online?" and sends the exact line only on yes
-    public var cloudTimeoutS = 6.0
+    public var cloudTimeoutS = 9.0           // search ≈3 s + answer ≈1–2 s on venue networks; 6 s timed out on the phone
     // Cost
     public var cloudBudgetINR = 0.80          // per conversation
     public var maxTurnCostINR = 0.30

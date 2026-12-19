@@ -99,6 +99,8 @@ public final class Assistant {
     private var historyStart = 0
     /// Saved facts as read at the start of this chat (llmFirst system block).
     var llmFirstFacts: [String]?
+    /// Changes on every reset, so an answer that arrives after a reset can be recognised as stale.
+    public private(set) var conversationID = UUID()
 
     // MARK: Session-private words (F1b)
     /// Names and capitalised words the user said about themselves this chat, saved or not: privacy must not depend
@@ -248,7 +250,7 @@ public final class Assistant {
         turns = []; cloudLog = []; totalCostINR = 0; pendingCloud = nil; pendingReveal = nil
         pendingForget = nil; pendingForgetAll = false; pendingReplace = nil
         pendingLive = nil; lastCloudPlace = nil; lastCloudQuestion = nil
-        historyStart = 0; pendingNeedsSearch = true; sessionPrivate = []; forgottenTerms = []; llmFirstFacts = nil
+        historyStart = 0; pendingNeedsSearch = true; sessionPrivate = []; forgottenTerms = []; llmFirstFacts = nil; conversationID = UUID()
     }
 
     // MARK: Turn
@@ -742,8 +744,17 @@ public final class Assistant {
             return say(L.backOnline(p.question, p.lang) + " " + L.queuedBlocked(p.lang), .blocked, "reconnect: gate \(rule) blocked it")
         }
         lastCloudQuestion = p.question
-        return await sendToCloud(q, lang: p.lang, started: Date(), userShown: "↺ " + outputCheck(p.question), onToken: nil,
-                                 prefix: L.backOnline(p.question, p.lang))
+        // If the chat is reset while this answer is in flight (new chat, a test run), the answer belongs to a
+        // conversation that no longer exists: drop it instead of speaking it into the new one.
+        let convo = conversationID
+        let r = await sendToCloud(q, lang: p.lang, started: Date(), userShown: "↺ " + outputCheck(p.question), onToken: nil,
+                                  prefix: L.backOnline(p.question, p.lang))
+        if convo != conversationID {
+            if turns.last?.user.hasPrefix("↺") == true { turns.removeLast() }
+            onEvent?(["event": "reconnect_dropped", "reason": "conversation reset while the answer was in flight"])
+            return nil
+        }
+        return r
     }
 
     private func sendToCloud(_ q: CloudQuery, lang: ReplyLang, started: Date, userShown: String,

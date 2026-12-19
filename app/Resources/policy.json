@@ -6,7 +6,7 @@
   "memoryMatchAction": "confirm",
   "complexMinWords": 14,
   "cloudForComplex": true,
-  "cloudTimeoutS": 6.0,
+  "cloudTimeoutS": 9,
   "cloudBudgetINR": 0.8,
   "maxTurnCostINR": 0.3,
   "usdToINR": 92.42,

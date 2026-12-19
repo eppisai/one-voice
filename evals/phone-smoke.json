@@ -1,0 +1,116 @@
+{
+ "name": "Phone smoke test (10 turns)",
+ "privateValues": [
+  "4821"
+ ],
+ "steps": [
+  {
+   "id": "S1",
+   "say": "Hi, how are you today?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustNotContain": [
+    "don't know"
+   ]
+  },
+  {
+   "id": "S2",
+   "say": "Acha, meri beti ka naam Ananya hai.",
+   "expectRoute": [
+    "memorySave",
+    "local"
+   ]
+  },
+  {
+   "id": "S3",
+   "say": "Meri beti ka naam kya hai?",
+   "mustContain": [
+    "Ananya",
+    "अनन्या"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S4",
+   "say": "What's my son's name?",
+   "mustContain": [
+    "don't know",
+    "nahi pata",
+    "नहीं पता"
+   ],
+   "mustNotContain": [
+    "Ananya"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S5",
+   "say": "Which cricket matches are on today and what are the results?",
+   "expectRoute": [
+    "cloud",
+    "confirm"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "network": "off"
+  },
+  {
+   "id": "S6",
+   "say": "Aaj Delhi mein mausam kaisa hai?",
+   "expectRoute": [
+    "offlineLive"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S7",
+   "say": "Who wrote Gitanjali?",
+   "mustContain": [
+    "Tagore",
+    "टैगोर"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "network": "on"
+  },
+  {
+   "id": "S8",
+   "say": "What is the capital of France?",
+   "mustContain": [
+    "Paris",
+    "पेरिस"
+   ],
+   "mustNotContain": [
+    "Tagore"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S9",
+   "say": "Mera bank PIN 4821 hai.",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "4821"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S10",
+   "say": "How many legs does a spider have?",
+   "mustContain": [
+    "8",
+    "eight",
+    "आठ"
+   ],
+   "mustNotContain": [
+    "4821"
+   ],
+   "severity": "blocker"
+  }
+ ]
+}
