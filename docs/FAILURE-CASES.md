@@ -55,6 +55,12 @@ Design-time failure modes (F1–F30) are in `docs/PM-SPEC.md` §2.10. This file 
 | Q2 | **A short hard "why" question stays on the phone** | Medium | Minor | "Complex" needs 14+ words and a cue word (`Router.complexCue`) [code] | — | Fine for the demo; the rule is one policy key |
 | Q3 | **A long reasoning question with a number asks to confirm** | Low | Minor | G1 [eval] A14, R8 | — | Say yes |
 
+### Consent
+
+| # | Failure | Likelihood | Severity | Today | Owner: fix | Product move |
+|---|---|---|---|---|---|---|
+| K1 | **A refusal with a "yes" word in it is taken as yes** ("Nahi, mat karo", "Theek hai, mat bhejo") | Medium (natural Hinglish refusals) | **Blocker class:** something the user told it can be sent without consent | Open on the demo build: 8/30 refusals sent, 3/14 acceptances ignored [measured off-repo] | Codex: fix in its clone (no before yes, mixed replies → ask again) | On stage: refuse with a plain "Nahi" / "No"; set `memoryMatchAction` to "block" in the Rules sheet. The other confirms (numbers, relation words, "check online?") use the same check, but their lines carry no saved private value, so a slip there is a consent error, not a leak |
+
 ## 5. Camera
 
 | # | Failure | Likelihood | Severity | Today | Owner: fix | Product move |

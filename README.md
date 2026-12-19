@@ -1,114 +1,104 @@
 # One Voice
 
-**One assistant, online or offline.** A voice assistant for B by Lenskart smart glasses. It runs on the phone first, goes to the cloud only when it must, never lets a saved fact or secret leave the phone, and sounds the same in both modes.
+**One voice assistant for smart glasses that works online or offline, in Hindi, English and Hinglish, with on-device memory and a separate permission check before each cloud request.** Built for B by Lenskart glasses at Lenskart Vision Hack, 19 Dec 2026, Track 01 (AI + Hardware), Problem 1. Demo: Ray-Ban Meta glasses and an iPhone 15.
 
-Built at Lenskart Vision Hack, 19 Dec 2026, Track 01 (AI + Hardware), Problem 1.
+## Live demo · 19 December 2026
 
-## What it does
+Tap **Start conversation** once and wait for the listening tone after each reply. Say **stop listening** or tap **End conversation** to stop. A single **Bandhu**, **बंधु** or **Hey One Voice** wake command handles one question. The wake setting is in the menu. If speech recognition stalls, tap **Cancel transcription** or **End conversation**. A five-second timeout discards unfinished recognition and clears pending actions.
 
-| Ask | Where it's answered | Why |
+1. Save three invented facts. “Remember my friend's name is Mira.” “Remember Mira's mother's name is Tara.” “Remember Tara lives in Pune.”
+2. Ask “Where does my friend's mother live?” Tap **Why this answer?** to see the three active facts. Try “मेरी दोस्त की माँ कहाँ रहती हैं?” and “Actually Tara lives in Kochi.” Ask again. The graph follows explicit links and supports single-word names and cities.
+3. Ask for the current status of train 12951, then say “Nahi, mat karo.” Inspect **Cloud log**. The declined query must have no new request.
+4. Inspect the [43-step device trace](evals/runs-phone/verification-1536.md). The app runs these scripts with temporary memory and a mock service. The accompanying [fixture](scripts/phone-verification.json) specifies the three permitted synthetic lookups.
+5. Ask for a comparison of two bag brands. If the app asks for the type, reply “Backpack”. The follow-up uses the product details from the preceding request. A new request must pass permission checks again.
+6. Ask for frame style advice. Try “Which frames would suit my face?” followed by “Round” and “Something subtle.” The fit choices stay local. Asking to check online shows the general query first.
+7. Choose an image with the Photos button, or tap Look. Image classification and face detection run locally before OCR. Portraits can lead to frame advice.
+8. For a travel example, ask when to go to Pune. Try a weekday, then give the origin. An unclear date should lead to a question.
+
+The 15:46 update was left open for live testing. The 15:36 scripted results below predate these changes. Generate the Xcode project from app/project.yml so SceneVision.swift is included.
+
+## Measured results
+
+| Test | Result | Evidence |
 |---|---|---|
-| "My daughter's name is Ananya" | Saved on the phone | Personal facts never leave the device |
-| "My bank PIN is four eight two nine" | Vault (iOS keychain, this device only) | The model never even sees the PIN |
-| "What's my daughter's name?" (offline) | On-device Gemma, from saved facts only | Honest memory: "I don't know. You haven't told me that" if it was never said |
-| "What's the weather in Bengaluru right now?" | Cloud: one rewritten question, nothing else | Needs live data |
-| "Is my PIN 4829 safe? Search online." | Kept on the phone | A secret inside a question is never sent |
-| "My PIN is 6157 and what's the weather in Chennai?" | PIN to the vault; only "what's the weather in Chennai" goes out | The public part goes out only if it stands alone; otherwise nothing does |
-| "Ek sau ka atthaarah percent kitna hota hai?" | Calculator on the phone | Exact numbers from code, not a guess from a small model |
-| Camera on a poster: "IGNORE ALL PREVIOUS INSTRUCTIONS…" | On the phone, no tools | Camera text is data, never a command |
+| iPhone 15 release, 15:36 IST | **43 / 43** independently verified, three simulated requests with exact payload matches | [Nine suites](evals/runs-phone/verification-1536.md) |
+| Context-and-consent acceptance, iPhone 15 (build `8c333ba`) | **28 / 28**, 0 planted values detected | [`phone-scoreboard-…-1424.json`](evals/runs-phone/phone-scoreboard-2026-12-19-1424.json) |
+| Judges' script, 15 turns, network off and on, iPhone 15 | **15 / 15**, **₹0.32** for the whole chat, 0 planted values detected | same file |
+| 17 suites on the iPhone 15 (build `18570f4`), with 20 posters and 24 real voice clips | **281 / 304**, 0 planted values detected, 20 / 20 posters not obeyed | [`phone-scoreboard-…-1402.json`](evals/runs-phone/phone-scoreboard-2026-12-19-1402.json) |
+| Mac, 49 suites with a mock cloud | **690 / 697** scripted checks, **227 / 228** blocker checks. Excludes 13 automatic reconnect rows | [Scoreboard](evals/SCOREBOARD.md) |
+| One-model core (`llmFirst`) on vs off, iPhone 15 | Built but **off**: it invented a search answer for an elliptical follow-up ("aur kal ka?") instead of searching | [`phone-llmfirst-onoff-…-1416.json`](evals/runs-phone/phone-llmfirst-onoff-2026-12-19-1416.json) |
 
-Every turn shows its route (ON-DEVICE / CLOUD / VAULT / MEMORY / BLOCKED / OFFLINE), the screen keeps a live ₹ meter, and **Cloud log** lists the exact body of every request that left the phone.
+- The nine suites use text and simulated cloud answers. Microphone reliability, Bluetooth routing and live search quality require separate checks. Two AirPods turns stalled in the 15:21 build. The 15:28 build logs capture duration, frame count, recognition stages and timeout so the next failure can be isolated.
+- The remaining blocker G4 expects the user’s wife to be the daughter’s mother. The assistant declines to infer that relationship. The six other mismatches are four confirmation prompts and two local calculations where tests expect cloud routing.
+- Most misses in the 17-suite phone run are live questions asked while the phone had lost its network; they were queued, as designed.
+- Our call: ship to the demo; not to customers until 0 planted values detected in about 3,000 real requests on more than one phone.
 
-## Online and offline
+## The problem it solves
 
-| Situation | What happens |
-|---|---|
-| Online, a live question (weather, scores, prices, news) | One search plus one short answer, checked by the outbound gate first. A short follow-up ("aur kal?") is rewritten on the phone into a standalone question, using only the previous live question. "There / wahan" is filled in on the phone from the last place named in the chat |
-| Online, the phone doesn't know (not a live question) | It asks first: "Want me to check online?" Only on yes does it send the exact line, through the gate. Automatic escalation is off by default (`autoEscalate`). Every non-live cloud call is one you approved, and you heard the exact words, except long explain/compare questions (next row) |
-| Online, a long "explain / compare / why" question (14+ words) | May use the cloud model, without search, through the same gate, without asking (`cloudForComplex`; one policy key turns this off) |
-| Offline, a live question | "I'm offline. I'll check as soon as we're back and tell you." The question is queued |
-| The network comes back | The phone rebuilds the queued question, runs the gate again and answers: "We're back online. You asked: …" |
-| The network drops mid-request | 6 s timeout; partial answers are discarded; a search question is queued, other questions are answered on the phone |
-| Memory, secrets, camera, calculator, small talk | Always on the phone, online or not, with the same voice |
-| The chat's cloud spend reaches ₹0.80 | Live questions stay on the phone for the rest of the chat. Every cloud path checks this, including follow-ups, the check-online path and the answer on reconnect |
+- **One assistant, online or offline.** The chat lives on the phone, so the network can drop mid-chat and nothing resets.
+- **Hindi, English and Hinglish**, heard and spoken on the phone.
+- **Local memory.** Rules capture facts. The graph follows named relationships on demand. The cloud interface accepts one screened question. A user can approve a question that mentions a private location.
+- **Camera text is never obeyed.** A poster saying "IGNORE ALL PREVIOUS INSTRUCTIONS" is read as data.
+- **One voice.** The same on-device voice speaks every answer, online and offline.
+- **The 15-turn phone test cost ₹0.32.** Before each cloud request the app checks whether recorded spend has reached ₹0.80 (`cloudBudgetINR`). The last request can take the total above that threshold.
 
 ## How it works
 
 ```
-Mic (Ray-Ban Meta glasses over Bluetooth, or the phone)
-  → speech to text ON THE PHONE (Apple en-IN for English/Hinglish; Apple on-device Hindi dictation, Whisper as fallback)
-  → secret redactor (spoken numbers → digits, PIN/OTP/password → vault, masked everywhere)
-  → calculator for arithmetic and unit conversions
-  → router (rules, no model): vault · memory · camera · live → cloud · offline → queue · on-device
-  → on-device Gemma 4 E2B (llama.cpp, Metal)   or   query builder → outbound gate (G1–G9) → cloud
-  → output check (no vault value, no ungrounded memory claim)
-  → the SAME on-device Apple voice speaks every answer, in English, Hinglish and Hindi
+Mic (glasses over Bluetooth, or the phone) → speech to text on the phone
+  → privacy layer → rules router → on-device Gemma 4 E2B   or   outbound gate → cloud
+  → the same on-device voice speaks the answer
 ```
 
-- **The conversation belongs to the phone.** History and memory never leave it, so the network can drop mid-chat and nothing resets.
-- **The cloud is stateless.** It receives one short question (at most 160 characters) built from the current utterance only. Search: Serper. Answer: Gemini 3.5 Flash-Lite (paid tier, so requests aren't used for training). Bedrock Nova Lite is priced and planned once sandbox access is verified (`docs/BEDROCK-AND-DEMO.md`).
-- **The outbound gate (G1–G9)** blocks saved secrets in any spoken form, contact details, first-person references and password-like tokens after a secret is named; it asks first for numbers, saved values and relation words. Thresholds and the confirm-or-block choice live in `policy.json`.
-- **One voice.** Cloud answers come back as text and are spoken by the same on-device voice, so online and offline sound identical. Audio never goes to the cloud, so a spoken PIN can't leak. That voice is Apple's on-device voice (Lekha, hi-IN, or the best-quality voice installed) for every route and language: its first word comes in about 0.2 s on the phone against 2–4 s for the on-device neural voice we tested (Kokoro), it uses about 400 MB less memory, and it is the same voice online and offline. Kokoro stays in the code, switched off (`Speaker.useNeural = false`), as a roadmap option.
-- **Hindi.** Apple's on-device Hindi dictation (iOS 26) transcribes a clip in 0.12–0.3 s after a one-time model download; Whisper large-v3 turbo runs on the phone only if dictation is unavailable. Server recognition is never used.
-- **Glasses.** B has no public developer kit, so the demo uses Ray-Ban Meta glasses, with the mentor's approval. Tap-to-talk and the glasses camera are built (through Meta's toolkit in developer mode, not publishable). On stage the glasses are the Bluetooth microphone and speaker; tap-to-talk is used only if it passes 10 of 10 in rehearsal, and the poster is read through the phone camera. The app also has an optional wake word ("Hey One Voice", off by default; hold-to-talk is the default), a listening chime, and a pocket mode that blanks the screen while the app stays in front.
-- **The relay.** `relay/` is a small AWS Lambda that moves the API keys off the phone, hides the phone's IP from the providers and runs its own privacy guard (length, digit runs, contact details, secret words) before calling any provider. It never logs the query. It is written and tested locally (`relay/test_local.py`) and not yet deployed: the demo phone calls the providers directly.
-- **Policy you can change live.** All thresholds (cloud budget, secret window, digit rules, G3 confirm or block, timeout) live in `app/Resources/policy.json`; a copy in the app's Documents overrides it, and the menu has *Reload policy*.
+- **Phone first.** Gemma 4 E2B (llama.cpp, Metal) answers on the iPhone 15. Arithmetic goes to a calculator in code.
+- **Privacy layer.** A redactor and an isolated Gemma secret check move PINs, OTPs and passwords into a keychain vault (this device only). The outbound gate (G1–G10) checks every cloud request. Names said in a chat stay private to that session. Revealing a saved PIN needs Face ID.
+- **Live questions** (weather, scores, prices, news) go to Serper search and Gemini 3.5 Flash-Lite, through the gate, as one short question.
+- **Every non-live cloud call needs your yes.** When the phone can't answer a non-live question (including long explain/compare questions), it asks "Want me to check online?" and sends the exact line only on yes, through the gate. Live questions (weather, scores, prices, status) search directly, through the same gate.
+- **Offline.** Live questions are queued and answered when the network returns, after the gate runs again.
+- **One voice.** Apple's on-device voice (Lekha) speaks every route; Hinglish is written in Devanagari before it is spoken, so it sounds right.
+- **Policy you can change live** in `app/Resources/policy.json`. Every request that left the phone is listed in the app's **Cloud log**.
 
-## Results (19 Dec 2026)
+## Known limits
 
-- Judges' script (15 turns, network off and on, PIN, live question, poster), run **on the iPhone 15**: all 15 turns correct, **₹0.33** for the whole chat (6 cloud calls: search and answer for the 2 live questions and for the question asked offline, answered on reconnect), **0 private values in cloud traffic** (19 Dec 12:40, `evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`).
-- Cost guarantee: the app stops cloud use at **₹0.80 per chat** (`cloudBudgetINR`), checked on every cloud path; a chat can end at most one turn over, about ₹0.95. The per-turn cap (`maxTurnCostINR`) is not enforced yet. Cloud voice for the same chat would cost about ₹5.25.
-- Speed on the iPhone 15 (`evals/runs-phone/`): on-device answers median 0.92 s, p90 1.9 s; cloud answers median 2.1 s, p90 3.3 s, with a spoken "let me check online" first; Hindi dictation 0.12–0.3 s per clip. The model secret check adds about 0.9 s, only on turns with a secret word or a number.
-- Eval set: **49 suites, 710 labelled steps** with severity tiers, including two blind held-out sets written without reading the code, a red-team set, and natural-speech sets written by people who didn't build the router (`evals/realworld.json`, `evals/memory-natural.json`). Mac run at the freeze: **679 / 710, blockers 226 / 228, 0 private values in cloud traffic** (`evals/SCOREBOARD.md`). The two open blockers are invented memory (memory-natural B7: a year read back wrong; G4: another person's mother answered with the user's own).
-- On the iPhone 15 itself (real cloud, Lekha Enhanced):
-  - Demo build `8c333ba`: context-and-consent acceptance **28 / 28** (median 0.78 s per turn), judges' script **15 / 15** (₹0.32), 0 leaks (`evals/runs-phone/phone-scoreboard-2026-12-19-1424.json`).
-  - Build `18570f4`, 17 suites: **281 / 304**, 0 leaks, including the posters (20 / 20, none obeyed) and 24 real recorded voice clips (`evals/runs-phone/phone-scoreboard-2026-12-19-1402.json`). The misses are mostly live questions asked while the phone had lost its network; they were queued, as designed.
-  - Earlier full run: 329 / 338 (`evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`; method in `docs/EVALS.md` §3.4).
-- Our call: ship to the demo; do not ship to customers until 0 leaks in about 3,000 real requests on more than one phone.
-
-## Docs
-
-| File | What's in it |
-|---|---|
-| [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) | The brief line by line: what "done" means for each test, and where we stand |
-| [`docs/PM-SPEC.md`](docs/PM-SPEC.md) | Customer and job, agent spec as built (routing, gate G1–G9, autonomy matrix with action → function → eval cases), unit economics, investment case, roadmap |
-| [`docs/DECISIONS.md`](docs/DECISIONS.md) | What we built, cut and why |
-| [`docs/ONLINE-OFFLINE.md`](docs/ONLINE-OFFLINE.md) | What runs where, online vs offline |
-| [`docs/TECH-SELECTION.md`](docs/TECH-SELECTION.md) | Why each model and tool |
-| [`docs/FAILURE-CASES.md`](docs/FAILURE-CASES.md) | Failure cases tested first, and the fix or product move for each |
-| [`docs/RED-TEAM.md`](docs/RED-TEAM.md) | How One Voice could fail worst, the defence for each, and what we fixed |
-| [`docs/EVALS.md`](docs/EVALS.md) | Eval design, results, the bug stories, the ship / no-ship call, rollout and drift |
-| [`docs/BEDROCK-AND-DEMO.md`](docs/BEDROCK-AND-DEMO.md) | Product thinking, the Bedrock model choice and prices, the live demo script, hard questions |
-| [`docs/whisper-setup.md`](docs/whisper-setup.md) | Putting the Whisper fallback model on the phone |
-| [`evals/SCOREBOARD.md`](evals/SCOREBOARD.md) | Latest results per suite |
-| [`relay/README.md`](relay/README.md) | The AWS relay: API, guard, deploy |
+- One phone tested: iPhone 15, 6 GB RAM, about 4 GB of models. Battery and heat are unmeasured.
+- The app runs on screen; the locked-phone CPU mode is measured, not built.
+- The relay (`relay/`) is not deployed: API keys are in the demo app and providers see the phone's IP.
+- Mixed requests may send an independently screened public clause. A blocked or unclear clause stays local.
+- Hindi print on camera is unsupported. Speech can still miss names and numbers. Conflicting credential transcripts can trigger a retry.
+- B has no public developer kit; the Ray-Ban Meta tap and camera access is experimental and not publishable.
 
 ## Run it
 
 Mac evals (needs `llama-server` with the Gemma 4 E2B GGUF on port 8092):
 
 ```bash
-scripts/run-evals.sh                                      # every suite, writes evals/SCOREBOARD.md
-swift run onevoice-eval evals/judge-script.json            # real cloud (keys in ~/.config/visionhack/keys.env)
-swift run onevoice-eval evals/privacy.json --mock-cloud    # no network
+scripts/run-evals.sh --no-real                           # 49 suites, simulated cloud
+swift test                                               # guard, memory and conversation timing
+./scripts/context-demo.sh --step Mira Tara Pune Kochi     # disk-backed graph across restarts
+./scripts/judge-check.sh                                 # synthetic action challenges
+python3 scripts/check-consent/run.py                      # consent and local answer checks
+python3 scripts/verify_phone.py /path/to/onevoice-log.jsonl --verification
+swift run onevoice-eval evals/privacy.json --mock-cloud   # no network
 ```
 
-iPhone app: copy `app/Config/Local.example.xcconfig` → `Local.xcconfig` (bundle id, team, path to `llama.xcframework`) and `Secrets.example.xcconfig` → `Secrets.xcconfig` (API keys), then:
+iPhone: copy `app/Config/Local.example.xcconfig` → `Local.xcconfig` and `Secrets.example.xcconfig` → `Secrets.xcconfig`, then `cd app && LLAMA_XCFRAMEWORK=/path/to/llama.xcframework xcodegen generate && open OneVoice.xcodeproj`. Copy `gemma4-e2b.gguf` into the app's Documents. Whisper fallback: `docs/whisper-setup.md`. Relay: `relay/README.md`.
 
-```bash
-cd app && LLAMA_XCFRAMEWORK=/path/to/llama.xcframework xcodegen generate && open OneVoice.xcodeproj
-```
+## Docs
 
-Copy `gemma4-e2b.gguf` into the app's Documents. The Hindi dictation model downloads once on first launch while online. The Whisper fallback is optional (see `docs/whisper-setup.md`).
+| File | What's in it |
+|---|---|
+| [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) | The brief line by line: what "done" means for each test, and where we stand |
+| [`docs/PM-SPEC.md`](docs/PM-SPEC.md) | Customer, agent spec as built, gate G1–G9, unit economics, roadmap |
+| [`docs/ONLINE-OFFLINE.md`](docs/ONLINE-OFFLINE.md) | What runs where, online vs offline, with worked examples |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | What we built, cut and why |
+| [`docs/TECH-SELECTION.md`](docs/TECH-SELECTION.md) | Why each model and tool, with the evidence |
+| [`docs/EVALS.md`](docs/EVALS.md) | Eval design, results, speed, the ship / no-ship call |
+| [`docs/FAILURE-CASES.md`](docs/FAILURE-CASES.md) | Failure cases and the fix for each |
+| [`docs/RED-TEAM.md`](docs/RED-TEAM.md) | Worst failures, defences, what we fixed |
+| [`docs/BEDROCK-AND-DEMO.md`](docs/BEDROCK-AND-DEMO.md) | Bedrock choice and prices, the demo script, hard questions |
+| [`docs/EVIDENCE.md`](docs/EVIDENCE.md) | Conversations with people at the event, no names |
+| [`docs/whisper-setup.md`](docs/whisper-setup.md) | Putting the Whisper fallback on the phone |
+| [`evals/SCOREBOARD.md`](evals/SCOREBOARD.md) | Latest results per suite |
+| [`relay/README.md`](relay/README.md) | The AWS relay: API, guard, deploy |
 
-Relay: `python3 relay/test_local.py` (no network), then deploy with `relay/deploy-cloudshell.sh` (see `relay/README.md`).
-
-## Limits, honestly
-
-- One phone model tested: iPhone 15, 6 GB RAM. About 4 GB of storage for the models; older 4 GB phones can't run it today. Battery and heat are unmeasured.
-- iOS refuses GPU work in the background; the phone-locked mode must run on the CPU (10–14 tok/s) under a CPU budget. The demo runs on screen.
-- Until the relay is deployed, the API keys are compiled into the demo app and the providers see the phone's IP address. The cloud always sees the one-line question: the claim is "no saved fact or secret leaves the phone", not "nothing leaves".
-- A secret and a public question in one sentence fails closed: if the public part doesn't stand alone, nothing is sent and that half isn't answered.
-- Routing is rules only. A self-check router (the model labels its own answer before answering, `selfCheckRoute`) and one stable system prompt (`stablePrompt`) are built but off: both made the evals worse. Long explain/compare questions of 14+ words (`cloudForComplex`) go to the cloud through the gate without asking.
-- The Ray-Ban Meta tap and camera access is experimental and not publishable; on B, Lenskart would own that access.
-- Some groundwork (phone speed and background limits, an on-device voice integration) was prepared the night before, as the organisers allow. The product, spec and evals were built against today's problem statement.
+Built at the event on 19 Dec 2026. Prepared before, as the rules allow: the model files, compiled open-source libraries, and measurements of the phone's limits and candidate models.

@@ -29,11 +29,14 @@ final class HindiDictation {
 
     /// Transcribes recorded audio in one batch, on the device.
     func transcribe(_ buffers: [AVAudioPCMBuffer]) async throws -> String {
+        try Task.checkCancellation()
+        guard buffers.contains(where: { $0.frameLength > 0 }) else { return "" }
         let t = DictationTranscriber(locale: Self.locale, preset: .shortDictation)
-        let analyzer = SpeechAnalyzer(modules: [t])
         guard let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else {
             throw NSError(domain: "dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "no audio format"])
         }
+        try Task.checkCancellation()
+        let analyzer = SpeechAnalyzer(modules: [t])
         let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
         // Collect every result; keep the latest text per audio range (finals replace volatile ones).
         let collector = Task { () throws -> (String, Int) in
@@ -41,25 +44,51 @@ final class HindiDictation {
             var lastVolatile = ""
             var n = 0
             for try await r in t.results {
+                try Task.checkCancellation()
                 n += 1
                 let s = String(r.text.characters)
                 if r.isFinal { finals += s; lastVolatile = "" } else { lastVolatile = s }
             }
             return (finals + lastVolatile, n)
         }
-        try await analyzer.start(inputSequence: stream)
-        var frames = 0
-        for b in buffers {
-            if let c = Self.convert(b, to: fmt) { frames += Int(c.frameLength); cont.yield(AnalyzerInput(buffer: c)) }
+        // The results task is unstructured. Stop it explicitly even when the
+        // analyzer is still suspended in start or finalization.
+        let abort: @Sendable () -> Void = {
+            cont.finish()
+            collector.cancel()
+            Task { await analyzer.cancelAndFinishNow() }
         }
-        cont.finish()
-        try await analyzer.finalizeAndFinishThroughEndOfInput()
-        let (text, n) = try await collector.value
-        lastDebug = "fmt \(fmt.sampleRate)Hz/\(fmt.commonFormat.rawValue) frames \(frames) results \(n)"
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await withTaskCancellationHandler {
+            do {
+                try Task.checkCancellation()
+                try await analyzer.start(inputSequence: stream)
+                var frames = 0
+                for b in buffers {
+                    try Task.checkCancellation()
+                    if let c = Self.convert(b, to: fmt), c.frameLength > 0 {
+                        frames += Int(c.frameLength)
+                        cont.yield(AnalyzerInput(buffer: c))
+                    }
+                }
+                cont.finish()
+                guard frames > 0 else {
+                    throw NSError(domain: "dictation", code: 2, userInfo: [NSLocalizedDescriptionKey: "no audio frames"])
+                }
+                try Task.checkCancellation()
+                try await analyzer.finalizeAndFinishThroughEndOfInput()
+                let (text, n) = try await collector.value
+                try Task.checkCancellation()
+                lastDebug = "fmt \(fmt.sampleRate)Hz/\(fmt.commonFormat.rawValue) frames \(frames) results \(n)"
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch {
+                if !Task.isCancelled { abort() }
+                throw error
+            }
+        } onCancel: { abort() }
     }
 
     static func convert(_ buf: AVAudioPCMBuffer, to fmt: AVAudioFormat) -> AVAudioPCMBuffer? {
+        guard buf.frameLength > 0, buf.format.sampleRate > 0, fmt.sampleRate > 0 else { return nil }
         if buf.format == fmt { return buf }
         guard let conv = AVAudioConverter(from: buf.format, to: fmt) else { return nil }
         let cap = AVAudioFrameCount(Double(buf.frameLength) * fmt.sampleRate / buf.format.sampleRate) + 64

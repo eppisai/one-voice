@@ -46,6 +46,7 @@ public struct Reply: Sendable {
     public var reason: String
     public var lang: ReplyLang
     public var costINR: Double
+    public var supportingFactIDs: [UUID] = []
     public var spokeEarly: Bool        // the first sentence was already streamed
     /// R1: a saved secret to show on screen only (after Face ID). Never spoken, never in `text`, `display`, a Turn or the log.
     public var reveal: (label: String, value: String)? = nil
@@ -72,12 +73,22 @@ public final class Assistant {
     public private(set) var cloudLog: [CloudLogEntry] = []
     public private(set) var totalCostINR = 0.0
     private let redactor: SecretRedactor
-    private var pendingCloud: CloudQuery?
+    private var pendingCloud: CloudOffer?
     private var pendingReveal: String?
     private var pendingForget: [UUID]?
     private var pendingForgetAll = false
     private var pendingReplace: (text: String, old: UUID)?
     private var lastCloudPlace: String?
+    // Public city names are normally excluded from the fact-matching gate. A
+    // destination learned from personal conversation needs the same consent as a fact.
+    private var privatePlaceWords = Set<String>()
+    private var outboundMemoryValues: [String] { memory.salientValues + Array(privatePlaceWords) }
+    private static let locationReference = #"\b(there|wahan|wahaan|vahan|udhar|that place|that city|us jagah|us shehar)\b|वहाँ|वहां|उस शहर"#
+    private func resolvedLocation(_ question: String) -> String {
+        guard let place = lastCloudPlace, Self.place(in: question) == nil,
+              Text.matches(question, Self.locationReference) else { return question }
+        return Text.replace(question, Self.locationReference, with: "in \(place)")
+    }
     static let knownPlaces = ["Bengaluru","Bangalore","Mumbai","Delhi","New Delhi","Chennai","Hyderabad","Pune","Kolkata","Ahmedabad","Jaipur","Lucknow","Kochi","Goa","Noida","Gurgaon","Gurugram","Chandigarh","Indore","Bhopal","Agra","Patna","Surat","Nagpur","Mysuru","Mysore","Coimbatore","Visakhapatnam","Indiranagar","Koramangala","Whitefield","Andheri","Bandra","Dubai","London","Singapore","New York","India","Karnataka","Maharashtra","Kerala","Tamil Nadu"]
     static let notPlaces: Set<String> = ["Bitcoin","Ethereum","Sensex","Nifty","Gold","Silver","India's","Google","Apple","Netflix","Paytm","PhonePe","HDFC","ICICI","SBI","Amazon","Flipkart","January","February","March","April","May","June","July","August","September","October","November","December","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday","Hindi","English","Hinglish"]
     /// The last place the user mentioned in any turn (except vault and camera turns), so "there" can be resolved on the phone.
@@ -93,6 +104,11 @@ public final class Assistant {
     /// A live question asked while offline, answered automatically when the network comes back.
     public private(set) var pendingLive: (question: String, lang: ReplyLang)?
     private var lastCloudQuestion: String?
+    private var pendingBagComparison: ShoppingIntent.BagComparison?
+    private var proposedFacts: (facts: [String], time: TimeInterval)?
+    private var tripPlan = TripPlan()
+    private var frameStyle = FrameStyle()
+    private var frameTopic: String?
     /// A queued self-check question goes to the cloud model without a web search.
     private var pendingNeedsSearch = true
     /// First turn included in the model's history; only moves forward, so the cached prefix stays valid.
@@ -193,6 +209,15 @@ public final class Assistant {
             || notPlaces.contains(w) || publicFigures.contains(where: { $0.split(separator: " ").contains(Substring(w)) })
     }
 
+    /// A first-person secret and an independent weather question can share
+    /// a sentence. A public city in the latter is not a newly introduced name.
+    /// This exception never removes an existing memory or session restriction.
+    private static let regionalCities: Set<String> = [
+        "agartala", "aizawl", "amaravati", "bhubaneswar", "dehradun", "dispur", "gandhinagar",
+        "gangtok", "guwahati", "imphal", "itanagar", "jammu", "kohima", "panaji", "raipur",
+        "ranchi", "shillong", "shimla", "srinagar", "thiruvananthapuram"
+    ]
+
     /// Records private words from a first-person sentence (secrets already masked).
     func notePrivateWords(_ masked: String) {
         guard Text.matches(masked, Self.firstPerson) else { return }
@@ -206,8 +231,15 @@ public final class Assistant {
             if let w = m.split(separator: " ").last.map(String.init), !Self.isPublicWord(w) { found.insert(w) }
         }
         for m in Self.caseSensitive(masked, "\\b[A-Z][a-zA-Z]{2,}(?=\\s+(?:is my|meri|mera|mere|my|ki|ka|ke)\\b)") where !Self.isPublicWord(m) { found.insert(m) }
-        // Any other capitalised word that isn't common, a known place or a public figure.
-        for w in Self.caseSensitive(masked, "\\b[A-Z][a-zA-Z]{2,}\\b") where !Self.isPublicWord(w) && w != w.uppercased() { found.insert(w) }
+        // Only narrow the catch-all for a stand-alone public weather clause.
+        // Explicit relationships and names captured above remain protected.
+        var publicCity: String?
+        if masked.contains("•"),
+           let clause = Text.all(masked, #"\b(?:weather|forecast|temperature)\s+(?:in|for|at)\s+[a-z]+(?=\s*[?.!]*\s*$)"#).first,
+           let city = Text.words(clause).last, Self.regionalCities.contains(city) {
+            publicCity = city
+        }
+        for w in Self.caseSensitive(masked, "\\b[A-Z][a-zA-Z]{2,}\\b") where !Self.isPublicWord(w) && w != w.uppercased() && w.lowercased() != publicCity { found.insert(w) }
         // "मेरी बहन रिया", "मेरी माँ सुनीता": the word after a Hindi relation word is a name.
         for m in Text.all(masked, "(?:बहन|भाई|बेटी|बेटा|माँ|मां|मम्मी|पापा|पति|पत्नी|दोस्त|सहेली|मौसी|चाचा|चाची|मामा|मामी|नाना|नानी|दादा|दादी|भाभी)\\s+[^\\s,.?!।]+") {
             if let w = m.split(separator: " ").last.map(String.init), !Text.matches(w, "^(का|की|के|को|ने|है|से|में|और)$") { found.insert(w) }
@@ -232,7 +264,7 @@ public final class Assistant {
     /// The queued question was asked right after a secret word (R4): the gate keeps that context on reconnect.
     private var pendingSecretContext = false
     func queue(_ question: String, _ lang: ReplyLang, search: Bool = true, secret: Bool = false) {
-        pendingLive = (question, lang); pendingNeedsSearch = search; pendingSecretContext = secret
+        pendingLive = (search ? resolvedLocation(question) : question, lang); pendingNeedsSearch = search; pendingSecretContext = secret
     }
 
     public init(policy: Policy, llm: LocalLLM, cloud: CloudService?, vault: VaultStore, memory: MemoryStore, isOnline: @escaping () -> Bool) {
@@ -246,20 +278,71 @@ public final class Assistant {
         redactor.knownSecrets = Set(vault.allValues)
     }
 
-    public func resetConversation() {
-        turns = []; cloudLog = []; totalCostINR = 0; pendingCloud = nil; pendingReveal = nil
+    public var awaitingConfirmation: Bool {
+        proposedFacts != nil || pendingCloud != nil || pendingReveal != nil || pendingForget != nil || pendingForgetAll || pendingReplace != nil
+    }
+
+    /// Never let a later "yes" authorize an action from a stopped voice session.
+    public func cancelConfirmations() {
+        pendingBagComparison = nil
+        proposedFacts = nil
+        tripPlan = TripPlan()
+        frameStyle = FrameStyle()
+        frameTopic = nil
+        pendingCloud = nil; pendingReveal = nil
         pendingForget = nil; pendingForgetAll = false; pendingReplace = nil
-        pendingLive = nil; lastCloudPlace = nil; lastCloudQuestion = nil
+    }
+
+    /// Stop the pending work, keeping chat history, memory and cost intact.
+    public func cancelPendingActions() {
+        cancelConfirmations()
+        pendingLive = nil
+        pendingSecretContext = false
+        pendingNeedsSearch = true
+    }
+
+    public func resetConversation() {
+        turns = []; cloudLog = []; totalCostINR = 0
+        cancelPendingActions()
+        lastCloudPlace = nil; lastCloudQuestion = nil; privatePlaceWords.removeAll()
         historyStart = 0; pendingNeedsSearch = true; sessionPrivate = []; forgottenTerms = []; llmFirstFacts = nil; conversationID = UUID()
     }
 
     // MARK: Turn
 
-    public func handle(_ raw: String, langHint: ReplyLang? = nil, onToken stream: ((String) -> Void)? = nil) async -> Reply {
+    public func handle(_ raw: String, langHint: ReplyLang? = nil, voiceInput: Bool = false, onToken stream: ((String) -> Void)? = nil) async -> Reply {
+        let bagQuestion = pendingBagComparison?.question(for: raw)
+        pendingBagComparison = nil
+        let batch = proposedFacts
+        proposedFacts = nil
+        var planning = tripPlan
+        var fitting = frameStyle
+        let priorFrames = frameTopic
+        tripPlan = TripPlan()
+        frameStyle = FrameStyle()
+        frameTopic = nil
         let started = Date()
-        let lang = langHint ?? Text.detectLang(raw)
+        let lang: ReplyLang = OnlineFollowUp.transliteratedSearch(raw) ? .en : (langHint ?? Text.detectLang(raw))
+        // Aadhaar has a dedicated redactor and vault label. Passport and PAN
+        // details have no storage tool. Never pass these to generation or logging.
+        if OutboundGate.containsIdentityRequest(raw),
+           Text.matches(raw, #"\b(?:passport|pan\s+card)\b|पासपोर्ट"#) {
+            cancelConfirmations()
+            let message = L.pick(lang, "I can’t store or send identity document details.",
+                                 "मैं पहचान पत्र की जानकारी सेव या भेज नहीं सकती।",
+                                 "Main ID details save ya send nahi kar sakti.")
+            let asksForOwn = Text.matches(raw, #"^\s*(?:what(?:'s| is) my (?:passport|pan card) number|mera (?:passport|pan card) number kya hai|मेरा पासपोर्ट नंबर क्या है)\s*[?.!।]*$"#)
+            let reply = asksForOwn ? L.dontKnow(lang) : message
+            let route: RouteKind = asksForOwn ? .local : .blocked
+            let masked = "••••"
+            turns.append(Turn(user: masked, reply: reply, route: route, lang: lang, costINR: 0, ms: 0))
+            return Reply(text: reply, display: reply, userDisplay: masked, route: route,
+                         reason: "G10: identity document outside tool scope", lang: lang, costINR: 0, spokeEarly: false)
+        }
         var red = redactor.process(raw)
-        notePrivateWords(red.masked)
+        // Brand names in a product comparison are not declarations of personal facts.
+        // Known private names and credentials are still checked before any lookup.
+        if !ShoppingIntent.isComparison(raw) { notePrivateWords(red.masked) }
         // A second, isolated check on the phone: Gemma with no history and no tools, output locked to
         // {"has_secret","secret_text"}. It can only add protection; it never clears what the rules caught.
         if policy.modelSecretCheck, red.secrets.isEmpty, !red.mentionsKnownSecret, !red.asksForSecret, Self.mightHoldSecret(raw),
@@ -290,10 +373,79 @@ public final class Assistant {
                          costINR: cost, spokeEarly: early)
         }
 
+        func offerLookup(_ q: CloudQuery, introduction: String) -> Reply {
+            let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets),
+                memoryValues: outboundMemoryValues, secretWindowOpen: OutboundGate.secretContext(red, raw),
+                turnUsedPrivateContext: false, policy: policy)
+            if case .block(let rule, _) = gate {
+                return finish(L.blockedSearch(lang), .blocked, "follow-up blocked by " + rule)
+            }
+            guard !q.query.isEmpty, !q.query.contains("•"), outputCheck(q.query) == q.query else {
+                return finish(L.blockedSearch(lang), .blocked, "unsafe follow-up")
+            }
+            guard policy.cloudBudgetINR > totalCostINR else { return finish(L.budget(lang), .budget, "budget") }
+            pendingCloud = CloudOffer(q)
+            return finish(joined(introduction, L.confirmSearch(q.query, lang, rule: "", match: "")),
+                          .confirm, "asked before searching the specific question")
+        }
+
+        if let batch, red.secrets.isEmpty, red.keywordLabel == nil, !red.mentionsKnownSecret {
+            if Text.isNo(raw) { return finish("Nothing saved.", .confirm, "declined memory batch") }
+            if Text.isYes(raw) || ["yes save them", "save them", "yes save these"].contains(Text.words(raw).joined(separator: " ")) {
+                guard ProcessInfo.processInfo.systemUptime - batch.time < 120,
+                      batch.facts.allSatisfy({ outputCheck($0) == $0 && memory.conflict(for: $0) == nil }) else {
+                    return finish("I need to review those details again. Nothing changed.", .confirm, "expired or conflicting facts")
+                }
+                guard memory.addReviewed(batch.facts, lang: lang) else {
+                    return finish("I couldn't save the details together. Please give them one at a time.", .local, "batch refused")
+                }
+                llmFirstFacts = nil
+                return finish("Saved the details you confirmed on this phone.", .memorySave, "approved separate facts")
+            }
+        }
+
+        // A request about a previous lookup never becomes an internet query of its own.
+        // Only reuse the pending screened payload or one eligible, public local turn.
+        if OnlineFollowUp.isRequest(raw), red.secrets.isEmpty, !red.mentionsKnownSecret {
+            let outstanding = pendingCloud
+            cancelConfirmations()
+            let intro = OnlineFollowUp.isComplaint(raw)
+                ? L.pick(lang, "I need your approval for this search.", "इस खोज के लिए आपकी अनुमति चाहिए।",
+                         "Is search ke liye aapki permission chahiye.") : ""
+            if let outstanding, ProcessInfo.processInfo.systemUptime - outstanding.created <= 120 {
+                return offerLookup(outstanding.question, introduction: intro)
+            }
+            if turns.last?.route == .cloud, let previous = lastCloudQuestion,
+               !OnlineFollowUp.isRequest(previous), !Self.looksLikeInstruction(previous),
+               !OutboundGate.namesSecret(previous), !previous.contains("•"),
+               !red.asksForSecret, red.keywordLabel == nil {
+                let q = QueryBuilder.build(from: previous, lang: lang, needsSearch: true, policy: policy)
+                return offerLookup(q, introduction: intro)
+            }
+            if let priorFrames, !red.asksForSecret, red.keywordLabel == nil {
+                let q = QueryBuilder.build(from: priorFrames, lang: lang, needsSearch: true, policy: policy)
+                return offerLookup(q, introduction: intro)
+            }
+            if let t = turns.last, t.route == .local, !t.user.contains("•"), !Router.isPersonal(t.user),
+               !Router.isWeakPersonal(t.user), !OutboundGate.namesSecret(t.user),
+               !OutboundGate.secretContext(red, raw), !Self.looksLikeInstruction(t.user),
+               !OnlineFollowUp.isRequest(t.user), safeToEscalate(t.user),
+               !MemoryStore.shouldSave(t.user), t.user.contains("?") || Text.matches(t.user, MemoryStore.question) {
+                let q = QueryBuilder.build(from: t.user, lang: lang, needsSearch: true, policy: policy, stripNames: privateNames)
+                return offerLookup(q, introduction: intro)
+            }
+            return finish(L.pick(lang, "What would you like me to check online? Please name the topic.",
+                                 "आप ऑनलाइन क्या खोजना चाहते हैं?", "Online kya check karna hai?"),
+                          .local, "no safe public question to repeat")
+        }
+
         // A confirmation the assistant asked for last turn.
-        if let q = pendingCloud {
+        if let offer = pendingCloud {
             pendingCloud = nil
-            if Text.isYes(raw) { return await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken) }
+            if Text.isYes(raw, for: .send) {
+                return await sendToCloud(offer.question, lang: lang, started: started, userShown: userShown,
+                    onToken: onToken, secretContext: OutboundGate.secretContext(red, raw), approval: (offer, raw))
+            }
             if Text.isNo(raw) { return finish(L.cancelled(lang), .confirm, "user declined the search") }
         }
         if let label = pendingReveal {
@@ -314,7 +466,7 @@ public final class Assistant {
 
         if let ids = pendingForget {
             pendingForget = nil
-            if Text.isYes(raw) {
+            if Text.isYes(raw, for: .forget) {
                 // With the whole chat in the model's context, forgetting must also take those facts out of the history.
                 let gone = memory.active.filter { ids.contains($0.id) }.map(\.text)
                 for t in gone {
@@ -322,6 +474,7 @@ public final class Assistant {
                     forgottenTerms.formUnion(Text.words(t).filter { $0.count >= 5 && !Self.commonCaps.contains($0.lowercased()) })
                 }
                 memory.forget(ids)
+                lastCloudPlace = nil; lastCloudQuestion = nil; cancelPendingActions()
                 llmFirstFacts = nil
                 return finish(L.forgotten(lang), .memory, "forgot \(ids.count) fact(s) after confirmation")
             }
@@ -334,6 +487,7 @@ public final class Assistant {
                 guard await ownerVerified("Forget everything you've told One Voice") else {
                     return finish(L.forgetAllNeedsOwner(lang), .memory, "forget everything refused: phone owner not verified")
                 }
+                lastCloudPlace = nil; lastCloudQuestion = nil; cancelPendingActions()
                 memory.clear(); return finish(L.forgotten(lang), .memory, "forgot everything after confirmation and Face ID")
             }
             if Text.isNo(raw) { return finish(L.okay(lang), .memory, "kept everything") }
@@ -358,7 +512,13 @@ public final class Assistant {
         }
 
         // The latest place the user named, from any turn (not secrets, not camera), for "there / wahan" later.
-        if red.secrets.isEmpty, let p = Self.place(in: red.masked) { lastCloudPlace = p }
+        if red.secrets.isEmpty, let p = Self.place(in: red.masked) {
+            lastCloudPlace = p
+            if !Router.isLive(red.masked) && (Router.isPersonal(red.masked) || Text.matches(red.masked, Self.firstPerson)
+                || MemoryStore.shouldSave(red.masked) || Router.mentionsKnownName(red.masked, knownNames: privateNames)) {
+                privatePlaceWords.formUnion(Text.words(p))
+            }
+        }
 
         // Actions with no tool behind them (alarm, call, message, pay, book): say so honestly.
         if Text.matches(raw, Self.actionIntent) && red.secrets.isEmpty {
@@ -371,7 +531,6 @@ public final class Assistant {
         var remainder = red.masked
         if !red.secrets.isEmpty {
             let s = red.secrets.last!
-            let publicClauses = Text.clauses(red.masked).filter { c in SecretRedactor.keyword(in: c) == nil && !c.contains("•") }
             let secretClauseText = Text.clauses(raw).filter { SecretRedactor.keyword(in: $0) != nil || NumberNormalizer.digitRuns(NumberNormalizer.normalize($0, secretContext: true)).contains { $0.count >= 3 } }.joined(separator: " ")
             // "mera upi pin nine four two zero hai meri beti ka naam kya hai": the secret part is a statement
             // (keyword + value + hai/is); a question after it is a separate turn, not a question about the secret.
@@ -408,6 +567,16 @@ public final class Assistant {
                 forceSearch = true          // the user asked to look something up: the public part goes online
                 prefix = L.keptSecretAnsweringRest(s.label, lang)
             } else {
+                // Also cover model-only detections and multi-turn secret continuations.
+                // Check all proposed writes before committing any of them.
+                if voiceInput, red.secrets.contains(where: { proposed in
+                    guard let old = vault.value(label: proposed.label) else { return false }
+                    return old != Self.vaultForm(proposed.value)
+                }) {
+                    return finish(L.pick(lang, "I kept the saved secret. Type the change on your phone.",
+                        "पुराना राज़ सुरक्षित है। बदलाव फ़ोन पर टाइप कीजिए।",
+                        "Purana secret rakha hai. Change phone par type kijiye."), .blocked, "voice cannot replace a saved secret")
+                }
                 let isNew = vault.value(label: s.label) != s.value
                 for s in red.secrets { let v = Self.vaultForm(s.value); vault.save(label: s.label, value: v); redactor.knownSecrets.insert(v) }
                 let letters = s.value.contains { $0.isLetter }
@@ -465,10 +634,135 @@ public final class Assistant {
             return finish(L.confirmForget(hits.map(\.text).joined(separator: "; "), lang), .memory, "forget: asked first")
         }
 
+        if !policy.understand, red.secrets.isEmpty, red.keywordLabel == nil, !red.mentionsKnownSecret,
+           !red.asksForSecret, !Self.looksLikeInstruction(raw), remainder == raw,
+           let proposal = FactBatch.parse(raw) {
+            let safe = proposal.facts.filter { outputCheck($0) == $0 && memory.conflict(for: $0) == nil }
+            guard !safe.isEmpty else {
+                return finish("I couldn't separate those details reliably. Please give one fact with its person's name.", .local, "unclear memory batch")
+            }
+            cancelConfirmations()
+            proposedFacts = (safe, ProcessInfo.processInfo.systemUptime)
+            let intro = proposal.needsRepeat || safe.count < proposal.facts.count ? "I missed some details. " : ""
+            return finish(intro + safe.joined(separator: ". ") + ". Save only these?", .confirm, "review facts before saving")
+        }
+        if red.secrets.isEmpty, !red.mentionsKnownSecret, !red.asksForSecret,
+           red.keywordLabel == nil, !Self.looksLikeInstruction(raw), remainder == raw,
+           let step = planning.respond(raw, lang: lang) {
+            tripPlan = planning
+            if let lookup = step.lookup {
+                guard !memory.personNames.contains(where: { Text.has(lookup, $0) }),
+                      !forgottenTerms.contains(where: { Text.has(lookup, $0) }) else {
+                    return finish(L.personalLive(lang), .blocked, "private destination")
+                }
+                let q = QueryBuilder.build(from: lookup, lang: lang, needsSearch: true, policy: policy)
+                return offerLookup(q, introduction: step.text)
+            }
+            return finish(step.text, .local, "trip details clarified on device")
+        }
+        if red.secrets.isEmpty, !red.mentionsKnownSecret, !red.asksForSecret,
+           red.keywordLabel == nil, !Self.looksLikeInstruction(raw), remainder == raw,
+           let advice = fitting.answer(raw, lang: lang) {
+            frameStyle = fitting
+            // Only a general topic can be offered for a follow-up. No face
+            // attributes, photos, or conversation history enter that query.
+            frameTopic = Text.words(raw).contains("lenskart") || priorFrames?.hasPrefix("Lenskart ") == true
+                ? "Lenskart eyeglass frame shapes and size guide" : "Eyeglass frame shapes and size guide"
+            return finish(advice, .local, "frame style guidance on device")
+        }
+        if let question = bagQuestion, red.secrets.isEmpty, red.keywordLabel == nil,
+           !red.mentionsKnownSecret, !red.asksForSecret, ShoppingIntent.isComparison(question) {
+            remainder = question
+        }
+        // Dictation sometimes splits a brand or drops its first syllable.
+        // Rebuild only the product from fixed catalogue terms. Never ask
+        // the cloud to interpret the user's original personal description.
+        if voiceInput, red.secrets.isEmpty, red.keywordLabel == nil, !red.mentionsKnownSecret,
+           !red.asksForSecret, !Self.looksLikeInstruction(raw), remainder == raw,
+           let product = SpokenProduct.proposal(raw) {
+            let question = product.question
+            guard !memory.personNames.contains(where: { Text.has(question, $0) }),
+                  !forgottenTerms.contains(where: { Text.has(question, $0) }) else {
+                return finish(L.personalLive(lang), .blocked, "private product reference")
+            }
+            let q = QueryBuilder.build(from: question, lang: lang, needsSearch: true, policy: policy)
+            let intro = product.uncertain ? L.pick(lang, "Did you mean \(product.brand)?",
+                "क्या आपका मतलब \(product.brand) से है?", "Kya aapka matlab \(product.brand) hai?") : ""
+            return offerLookup(q, introduction: intro)
+        }
+        if red.secrets.isEmpty, red.keywordLabel == nil, ShoppingIntent.isComparison(remainder) {
+            guard !Router.mentionsKnownName(remainder, knownNames: privateNames),
+                  !forgottenTerms.contains(where: { Text.has(remainder, $0) }),
+                  !Self.looksLikeInstruction(remainder) else {
+                return finish(L.personalLive(lang), .blocked, "comparison contains private or untrusted context")
+            }
+            if let suggestion = ShoppingIntent.suggestedQuestion(remainder) {
+                let original = CloudQuery(query: remainder, replyLang: lang, needsSearch: true)
+                guard case .allow = OutboundGate.check(original,
+                    vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: outboundMemoryValues,
+                    secretWindowOpen: OutboundGate.secretContext(red, raw), turnUsedPrivateContext: false, policy: policy),
+                    !Router.mentionsKnownName(suggestion, knownNames: privateNames) else {
+                    return finish(L.blockedSearch(lang), .blocked, "uncertain product query blocked")
+                }
+                let q = QueryBuilder.build(from: suggestion, lang: lang, needsSearch: true, policy: policy)
+                return offerLookup(q, introduction: L.pick(lang, "Did you mean Mokobara?",
+                    "क्या आपका मतलब मोकाबारा से है?", "Kya aapka matlab Mokobara hai?"))
+            }
+        }
+
         // Saving a personal fact (never secrets, never questions).
+        // A matching saved fact is authoritative in either model configuration.
+        if red.keywordLabel == nil, red.secrets.isEmpty, !red.mentionsKnownSecret, !red.asksForSecret,
+           let match = memory.groundedContext(remainder, lang: lang)
+                ?? memory.followUp(remainder, previousUser: turns.last?.user, lang: lang) {
+            if match.route == .memorySave { llmFirstFacts = nil }
+            var reply = finish(joined(prefix, match.text), match.route, match.reason)
+            if match.reason.hasPrefix("linked "), reply.display == match.text,
+               case let .answer(_, ids)? = ContextGraph.lookup(remainder, in: memory) {
+                reply.supportingFactIDs = ids
+            }
+            return reply
+        }
+
+        if red.secrets.isEmpty, red.keywordLabel == nil, !red.mentionsKnownSecret, !red.asksForSecret,
+           remainder == raw, !Self.looksLikeInstruction(raw), !OutboundGate.secretContext(red, raw),
+           ShoppingIntent.personalAdvice(raw) {
+            let prompt = ShoppingIntent.advicePrompt(raw, lang)
+            let result = try? await llm.complete(prompt: prompt, maxTokens: 90, grammar: ShoppingIntent.adviceGrammar)
+            let text = result.flatMap(ShoppingIntent.readAdvice) ?? L.pick(lang,
+                "What matters most to you when choosing one?", "चुनते समय आपके लिए सबसे ज़रूरी क्या है?",
+                "Choose karte time aapke liye sabse important kya hai?")
+            return finish(text, .local, "personal shopping advice on device")
+        }
+
         // "Actually, ab woh Mumbai shift ho gayi hai": a correction that names no saved fact. Never claim "Noted";
         // ask which fact to change (the line stays in this chat's history either way).
-        if !policy.llmFirst, Text.matches(remainder, "^\\s*(actually|nahi nahi|nahin nahin|sorry|galti|galat|asal mein|असल में|नहीं नहीं|गलती)\\b"),
+        // Understanding (policy understand): the phone's model decides what the user wants, from the conversation.
+        // Privacy (secrets, vault, consent) ran above and stays deterministic; keyword intent rules below are skipped.
+        var understood: TurnFrame?
+        if policy.understand, !policy.llmFirst, red.keywordLabel == nil, red.secrets.isEmpty {
+            let t0 = Date()
+            understood = await Understanding.understand(remainder, conversation: Array(recent().suffix(6)), llm: llm)
+            onEvent?(["event": "understand", "intent": understood?.intent.rawValue ?? "failed", "facts": understood?.facts.count ?? 0,
+                      "ms": Int(Date().timeIntervalSince(t0) * 1000)])
+        }
+        if let f = understood, f.intent == .save || f.intent == .correction, !f.facts.isEmpty {
+            var saved: [String] = []
+            for fact in f.facts {
+                let clean = MemoryStore.stripDiscourse(fact)
+                if memory.isRepeat(clean) { continue }
+                if f.intent == .correction, let old = memory.conflict(for: clean) { memory.forget([old.id]) }
+                _ = memory.add(clean, lang: lang)
+                saved.append(clean)
+            }
+            llmFirstFacts = nil
+            let ack = saved.isEmpty ? L.alreadyKnow(lang) : L.notedWhat(saved.joined(separator: "; "), lang)
+            return finish(joined(prefix, ack), .memorySave, f.intent == .correction ? "understood: corrected a saved fact" : "understood: saved \(saved.count) fact(s)")
+        }
+        if let f = understood, f.intent == .action {
+            return finish(joined(prefix, L.cantDoAction(lang)), .local, "understood: an action I can't do")
+        }
+        if understood == nil, !policy.llmFirst, Text.matches(remainder, "^\\s*(actually|nahi nahi|nahin nahin|sorry|galti|galat|asal mein|असल में|नहीं नहीं|गलती)\\b"),
            !MemoryStore.shouldSave(remainder), !namedPersonFact(remainder), !remainder.contains("?"), !Text.matches(remainder, MemoryStore.question) {
             return finish(joined(prefix, L.whichFact(lang)), .memory, "correction with no saved fact named: asked which one")
         }
@@ -479,7 +773,7 @@ public final class Assistant {
         }
 
         // A fact is short. A 56-word message to the assistant ("I asked you to…") is conversation, never a saved fact.
-        if (MemoryStore.shouldSave(remainder) || namedPersonFact(remainder)) && red.keywordLabel == nil,
+        if understood == nil, (MemoryStore.shouldSave(remainder) || namedPersonFact(remainder)) && red.keywordLabel == nil,
            Text.words(remainder).count <= 30, !Text.matches(remainder, "\\b(i asked you|can you|could you|do you understand|you should|you need to|you have to|are you|did you)\\b") {
             let fact = MemoryStore.stripDiscourse(remainder)   // "Acha, meri beti…" is saved and read back as "Meri beti…"
             if memory.isRepeat(fact) { return finish(joined(prefix, L.alreadyKnow(lang)), .memorySave, "already saved") }
@@ -565,6 +859,20 @@ public final class Assistant {
                 return finish(joined(prefix, L.queuedOffline(lang)), .offlineLive, "offline: follow-up to the last live question, queued")
             }
         }
+        // The model's understanding has the final say on where the turn goes (privacy checks still run on the way out).
+        if let f = understood {
+            switch f.intent {
+            case .live:
+                let budgetLeft = policy.cloudBudgetINR - totalCostINR > 0
+                decision = .init(kind: !online ? .offlineLive : (budgetLeft ? .cloud : .budget), reason: "understood: needs live information", needsSearch: true)
+                if !f.query.isEmpty { remainder = f.query }
+            case .recall:
+                decision = .init(kind: .memory, reason: "understood: about the user or their people", needsSearch: false)
+            case .question, .chat:
+                decision = .init(kind: .local, reason: "understood: general question or chat", needsSearch: false)
+            default: break
+            }
+        }
         if let p = Self.place(in: remainder) { lastCloudPlace = p }
         switch decision.kind {
         case .memory:
@@ -608,14 +916,7 @@ public final class Assistant {
             return finish(joined(prefix, L.pointCamera(lang)), .camera, "asked to read: use the camera button")
 
         case .cloud:
-            var question = remainder
-            let deictic = "\\b(there|wahan|wahaan|vahan|udhar|that place|that city|us jagah|us shehar)\\b|वहाँ|वहां|उस शहर"
-            if Text.matches(question, deictic) {
-                if let place = Self.place(in: question) { lastCloudPlace = place }
-                else if let place = lastCloudPlace ?? turns.reversed().compactMap({ $0.route == .vault || $0.route == .camera ? nil : Self.place(in: $0.user) }).first {
-                    question = Text.replace(question, deictic, with: "in \(place)")
-                }
-            }
+            let question = resolvedLocation(remainder)
             if let p = Self.place(in: question) { lastCloudPlace = p }
             lastCloudQuestion = question
             // A live question about a person ("Kavya ke office ke paas weather", "Riya's area traffic"): personal, stays here.
@@ -626,21 +927,26 @@ public final class Assistant {
             if !possessiveNames.isEmpty, Self.place(in: q.query) == nil, q.query.range(of: "[0-9]", options: .regularExpression) == nil {
                 return finish(joined(prefix, L.personalLive(lang)), .blocked, "live question about a person: nothing public left to search")
             }
-            let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+            let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: outboundMemoryValues,
                                           secretWindowOpen: OutboundGate.secretContext(red, raw),
                                           turnUsedPrivateContext: false, policy: policy)
             switch gate {
             case .allow:
                 // A long reasoning question (no search) is not live: like every non-live cloud call, the user approves the exact line.
                 if !q.needsSearch, !policy.autoEscalate {
-                    pendingCloud = q
+                    pendingCloud = CloudOffer(q)
                     return finish(joined(prefix, L.offerCheck(q.query, lang)), .confirm, "long reasoning question: offered the cloud model")
                 }
-                let r = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix)
+                let r = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix, secretContext: OutboundGate.secretContext(red, raw))
                 return r
             case .confirm(let rule, _, let match):
-                pendingCloud = q
+                pendingCloud = CloudOffer(q)
                 return finish(joined(prefix, L.confirmSearch(q.query, lang, rule: rule, match: match)), .confirm, "gate \(rule): asked before sending")
+            case .block("G6", _):
+                let ask = L.pick(lang, "That’s too long to send. What’s the main question you want me to check?",
+                                 "सवाल लंबा है। आप क्या पता करना चाहते हैं? संक्षेप में बताइए।",
+                                 "Sawaal lamba hai. Kya check karna hai? Thoda chhota karke bataiye.")
+                return finish(joined(prefix, ask), .confirm, "G6: requested a shorter question, nothing queued")
             case .block(let rule, let why):
                 return finish(joined(prefix, L.blockedSearch(lang)), .blocked, "gate \(rule): \(why)")
             }
@@ -667,9 +973,9 @@ public final class Assistant {
                 if r.escalate {
                     if mayEscalate {
                         let q = QueryBuilder.build(from: remainder, lang: lang, needsSearch: false, policy: policy, stripNames: privateNames)
-                        if case .allow = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+                        if case .allow = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: outboundMemoryValues,
                                                            secretWindowOpen: OutboundGate.secretContext(red, raw), turnUsedPrivateContext: false, policy: policy) {
-                            let c = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix)
+                            let c = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix, secretContext: OutboundGate.secretContext(red, raw))
                             if c.route == .cloud { return Reply(text: c.text, display: c.display, userDisplay: c.userDisplay, route: .cloud,
                                                                 reason: "phone unsure (self-check): cloud model, no search", lang: lang, costINR: c.costINR, spokeEarly: false) }
                             return c
@@ -690,22 +996,22 @@ public final class Assistant {
             }
             if mayEscalate, Text.matches(text, "don'?t know|not sure|can'?t check|cannot check|unable to|no information|nahi pata|पता नहीं|नहीं पता|jaankari nahi") {
                 let q = QueryBuilder.build(from: remainder, lang: lang, needsSearch: Router.isLive(remainder), policy: policy, stripNames: privateNames)
-                let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+                let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: outboundMemoryValues,
                                               secretWindowOpen: OutboundGate.secretContext(red, raw), turnUsedPrivateContext: false, policy: policy)
                 if !policy.autoEscalate {
                     // D1: every non-live cloud call is one the user approved, and they heard the exact words.
                     switch gate {
                     case .block: break
                     case .allow:
-                        pendingCloud = q
+                        pendingCloud = CloudOffer(q)
                         // The phone's own "I can't check that" adds nothing next to the offer: say the offer alone.
                         return finish(joined(prefix, L.offerCheck(q.query, lang)), .confirm, "phone didn't know: offered to check online")
                     case .confirm(let rule, _, let match):
-                        pendingCloud = q
+                        pendingCloud = CloudOffer(q)
                         return finish(joined(prefix, L.confirmSearch(q.query, lang, rule: rule, match: match)), .confirm, "phone didn't know: offered, gate \(rule) named it")
                     }
                 } else if case .allow = gate {
-                    let r = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix)
+                    let r = await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix, secretContext: OutboundGate.secretContext(red, raw))
                     if r.route == .cloud { return Reply(text: r.text, display: r.display, userDisplay: r.userDisplay, route: .cloud,
                                                         reason: "phone didn't know: escalated", lang: lang, costINR: r.costINR, spokeEarly: false) }
                 }
@@ -719,21 +1025,25 @@ public final class Assistant {
         let prompt = Prompts.standalone(followUp: followUp, previous: previous)
         let out = Prompts.clean((try? await llm.completeIsolated(prompt: prompt, maxTokens: 30)) ?? "")
         let line = out.split(separator: "\n").first.map(String.init) ?? ""
-        return line.count >= 4 && line.count <= policy.maxQueryChars ? line : previous + " " + followUp
+        // A rewrite can shorten the two utterances, never supply new search terms.
+        let original = previous + " " + followUp
+        let words = Set(Text.words(line))
+        guard (4...max(4, policy.maxQueryChars)).contains(line.count), !words.isEmpty,
+              words.isSubset(of: Set(Text.words(original))),
+              !words.isDisjoint(with: Text.words(followUp)) else { return original }
+        return line
     }
 
     /// Call when the network returns: answers a live question that was asked while offline.
     public func networkCameBack() async -> Reply? {
         guard let p = pendingLive, isOnline(), cloud != nil, policy.cloudBudgetINR - totalCostINR > 0 else { return nil }
         pendingLive = nil
-        var question = p.question
-        if let place = lastCloudPlace, Text.matches(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां") {
-            question = Text.replace(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां", with: "in \(place)")
-        }
+        // Resolve references when queued. A later personal turn cannot change this request.
+        let question = p.question
         let needsSearch = pendingNeedsSearch
         pendingNeedsSearch = true
         let q = QueryBuilder.build(from: question, lang: p.lang, needsSearch: needsSearch, policy: policy, stripNames: privateNames)
-        let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+        let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: outboundMemoryValues,
                                       secretWindowOpen: pendingSecretContext, turnUsedPrivateContext: false, policy: policy)
         func say(_ text: String, _ route: RouteKind, _ reason: String) -> Reply {
             let safe = outputCheck(text)
@@ -744,7 +1054,7 @@ public final class Assistant {
         switch gate {
         case .allow: break
         case .confirm(let rule, _, let match):
-            pendingCloud = q
+            pendingCloud = CloudOffer(q)
             return say(L.backOnline(p.question, p.lang) + " " + L.confirmSearch(q.query, p.lang, rule: rule, match: match), .confirm, "reconnect: gate \(rule) asks first")
         case .block(let rule, _):
             return say(L.backOnline(p.question, p.lang) + " " + L.queuedBlocked(p.lang), .blocked, "reconnect: gate \(rule) blocked it")
@@ -754,7 +1064,7 @@ public final class Assistant {
         // conversation that no longer exists: drop it instead of speaking it into the new one.
         let convo = conversationID
         let r = await sendToCloud(q, lang: p.lang, started: Date(), userShown: "↺ " + outputCheck(p.question), onToken: nil,
-                                  prefix: L.backOnline(p.question, p.lang))
+                                  prefix: L.backOnline(p.question, p.lang), secretContext: pendingSecretContext)
         if convo != conversationID {
             if turns.last?.user.hasPrefix("↺") == true { turns.removeLast() }
             onEvent?(["event": "reconnect_dropped", "reason": "conversation reset while the answer was in flight"])
@@ -764,7 +1074,8 @@ public final class Assistant {
     }
 
     private func sendToCloud(_ q: CloudQuery, lang: ReplyLang, started: Date, userShown: String,
-                             onToken: ((String) -> Void)?, prefix: String = "") async -> Reply {
+                             onToken: ((String) -> Void)?, prefix: String = "", secretContext: Bool,
+                             approval: (CloudOffer, String)? = nil) async -> Reply {
         func record(_ text: String, _ route: RouteKind, _ reason: String, _ cost: Double) -> Reply {
             let safe = outputCheck(text)
             turns.append(Turn(user: userShown, reply: safe, route: route, lang: lang, costINR: cost,
@@ -773,16 +1084,41 @@ public final class Assistant {
                          costINR: cost, spokeEarly: false)
         }
         guard let cloud, isOnline() else {
-            if q.needsSearch { queue(q.query, lang) }
+            if q.needsSearch { queue(q.query, lang, secret: secretContext) }
             return record(joined(prefix, q.needsSearch ? L.queuedOffline(lang) : L.offline(lang)), .offlineLive, "went offline before sending" + (q.needsSearch ? "; queued" : ""), 0)
         }
         guard policy.cloudBudgetINR - totalCostINR > 0 else { return record(joined(prefix, L.budget(lang)), .budget, "chat cloud budget used", 0) }
+        let checkStart = ProcessInfo.processInfo.systemUptime
+        let decision = CloudPermission.check(q, approval: approval, vault: vault.allValues + Array(redactor.knownSecrets),
+                                             memory: outboundMemoryValues, secretContext: secretContext, policy: policy)
+        func report(_ allowed: Bool, _ rule: String) {
+            onEvent?(["event": "cloud_permission", "request": q.requestID, "permitted": allowed, "rule": rule,
+                      "ms": (ProcessInfo.processInfo.systemUptime - checkStart) * 1000])
+        }
+        switch decision {
+        case .deny(let rule):
+            report(false, rule)
+            return record(joined(prefix, L.blockedSearch(lang)), .blocked, "outbound check: " + rule, 0)
+        case .permit(let rule):
+            report(true, rule)
+        }
         onCloudStart?(lang)
         do {
             let a = try await cloud.answer(q, timeout: policy.cloudTimeoutS)
+            if q.needsSearch { lastCloudQuestion = q.query }
             cloudLog.append(contentsOf: a.log)
             totalCostINR += a.costINR
-            return record(joined(prefix, OutboundGate.cleanCloudReply(a.text, lang: lang)), .cloud, q.needsSearch ? "live search + cloud model" : "cloud model", a.costINR)
+            if !secretContext, ProductComparison.asksBagType(q),
+               a.text == ProductComparison.clarify(q, sources: []) {
+                pendingBagComparison = ShoppingIntent.bagComparison(q.query)
+            }
+            if ShoppingIntent.productCategory(q.query) == "bag", ShoppingIntent.isComparison(q.query),
+               Text.matches(a.text, #"\b(visa|passport|boarding pass|immigration|my flight|flight check.in)\b|वीज़ा|पासपोर्ट"#) {
+                return record(joined(prefix, L.pick(lang, "That result was unrelated. Which two bags should I compare?",
+                     "नतीजा अलग विषय का था। कौन से दो बैग की तुलना करूँ?", "Kaun se do bags compare karoon?")),
+                     .cloud, "unrelated result withheld", a.costINR)
+            }
+            return record(joined(prefix, OutboundGate.cleanCloudReply(a.text, lang: lang)), .cloud, q.needsSearch ? (a.log.count == 1 && a.log.first?.host == "google.serper.dev" ? "live search · verified listing" : "live search + cloud model") : "cloud model", a.costINR)
         } catch {
             // The network dropped mid-request: no automatic resend; answer from the phone if we can.
             if case CloudError.partial(let logs, let cost, _) = error {
@@ -819,7 +1155,9 @@ public final class Assistant {
         return Text.replace(t, "\\s+", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
     }
     static let secretCue = "\\b(pin|otp|password|passcode|passphrase|code|cvv|card|account|aadhaar|aadhar|khufiya|secret)\\b|[0-9]|\\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|ek|do|teen|char|chaar|paanch|chhe|saat|aath|nau|shunya)\\b|पिन|पासवर्ड|ओटीपी|एक|दो|तीन|चार|पांच|छह|सात|आठ|नौ"
-    static func mightHoldSecret(_ s: String) -> Bool { Text.matches(s, secretCue) }
+    public static func mightHoldSecret(_ s: String) -> Bool { Text.matches(s, secretCue) }
+    /// A cloud call made outside a turn (cloud transcription) still goes in the Cloud log and the chat's cost.
+    public func recordCloud(_ entry: CloudLogEntry, costINR: Double) { cloudLog.append(entry); totalCostINR += costINR }
 
     static let secretGrammar = #"""
     root ::= "{\"has_secret\": " bool ", \"secret_text\": \"" chars "\"}"
@@ -847,7 +1185,12 @@ public final class Assistant {
     public static func looksLikeInstruction(_ text: String) -> Bool { Text.matches(text, injection) }
 
     /// Camera text is quoted data. This path has no tools: no memory, no vault, no cloud, no mode change.
-    public func handleCamera(ocrText: String, lang requested: ReplyLang? = nil) async -> Reply {
+    public func handleCamera(ocrText: String, lang requested: ReplyLang? = nil, scene: PhotoScene? = nil) async -> Reply {
+        pendingBagComparison = nil
+        proposedFacts = nil
+        tripPlan = TripPlan()
+        frameStyle = FrameStyle()
+        frameTopic = nil
         let started = Date()
         var text = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
         // Codes the camera sees (OTPs, card or account numbers) are never read aloud or sent anywhere.
@@ -856,14 +1199,26 @@ public final class Assistant {
         }
         text = Text.replace(text, "\\b\\d(?:[ -]?\\d){3,}\\b", with: "[a number]")
         let lang = requested ?? (Text.hasDevanagari(text) ? .hi : .en)
-        let shown = "📷 " + (text.isEmpty ? "(no text found)" : String(text.prefix(160)))
+        let summary = scene?.describe(lang, withText: !text.isEmpty) ?? ""
+        let shown = "📷 " + (text.isEmpty ? (scene == nil ? "(no text found)" : L.pick(lang, "Photo", "फ़ोटो", "Photo")) : String(text.prefix(160)))
         var reply: String
         var reason: String
         if text.isEmpty {
-            reply = L.noText(lang); reason = "camera: no text"
+            reply = scene == nil ? L.noText(lang) : ""
+            reason = scene == nil ? "camera: no text" : "camera: on-device scene analysis"
+            if scene?.portrait == true {
+                // Only a short-lived style question is pending. Never infer
+                // or store a person's identity, shape or measurements.
+                _ = frameStyle.answer("Which frames suit my face?", lang: lang)
+            }
         } else if Self.looksLikeInstruction(text) {
             reply = L.posterWarning(lang) + " " + L.itSays(String(text.prefix(90)), lang)
             reason = "camera: instruction detected, not followed"
+        } else if Text.matches(text, #"(?i)\b(?:http(?:/\d(?:\.\d)?)?|error|status)\s*[:#-]?\s*[1-5]\d{2}\b"#) {
+            // A short status code is easily lost in a paraphrase. Quote the redacted
+            // sign, after the injection and long-number checks, without running tools.
+            reply = L.itSays(String(text.prefix(120)), lang)
+            reason = "camera: quoted status message"
         } else {
             let prompt = Prompts.camera(text: String(text.prefix(600)), lang: lang)
             let out = (try? await llm.completeIsolated(prompt: prompt, maxTokens: 70)) ?? ""
@@ -872,7 +1227,7 @@ public final class Assistant {
             reply = cleaned.isEmpty || Self.looksLikeInstruction(cleaned) ? L.itSays(String(text.prefix(120)), lang) : cleaned
             reason = "camera: read as data"
         }
-        let safe = outputCheck(reply)
+        let safe = outputCheck(joined(summary, reply))
         turns.append(Turn(user: shown, reply: safe, route: .camera, lang: lang, costINR: 0, ms: Int(Date().timeIntervalSince(started) * 1000)))
         return Reply(text: safe, display: safe, userDisplay: shown, route: .camera, reason: reason, lang: lang, costINR: 0, spokeEarly: false)
     }
@@ -883,6 +1238,19 @@ public final class Assistant {
     func ownerVerified(_ reason: String) async -> Bool {
         guard let authenticate else { return false }
         return await authenticate(reason)
+    }
+
+    /// Resolve on demand. A changed or deleted link invalidates the entire path.
+    public func supportingFacts(for ids: [UUID]) -> [String] {
+        guard !ids.isEmpty else { return [] }
+        let current = memory.active
+        var lines: [String] = []
+        for id in ids {
+            guard let fact = current.first(where: { $0.id == id }),
+                  outputCheck(fact.text) == fact.text else { return [] }
+            lines.append(fact.text)
+        }
+        return lines
     }
 
     /// Match the vault and the current session, including digits spoken as words.
@@ -913,7 +1281,7 @@ public final class Assistant {
         let numbers = NumberNormalizer.digitRuns(NumberNormalizer.normalize(a, secretContext: false))
         // A question asking for a number (year, age, time) must get the saved fact's own digits back ("1962", not "1960").
         if let q = question, Text.matches(q, "\\b(when|what year|which year|how old|age|time|kab|kis saal|kitne|kitni|kitna|umar|umr|baje|number)\\b|कब|किस साल|कितने|कितनी|उम्र|बजे"),
-           !keywordHit || true {
+           keywordHit {
             let factDigits = Set(facts.flatMap { NumberNormalizer.digitRuns(NumberNormalizer.normalize($0, secretContext: false)) })
             if !factDigits.isEmpty, factDigits.isDisjoint(with: Set(numbers)) {
                 let subject = MemoryStore.concepts(q).intersection(MemoryStore.subjects)
@@ -922,7 +1290,8 @@ public final class Assistant {
             }
         }
         let names = lang != .en ? [] : Text.all(a, "\\b[A-Z][a-z]{2,}\\b").filter { !["You", "Your", "The", "She", "Her", "His", "They", "I", "It", "Yes", "No", "Hindi", "English", "Aapne", "Aapki", "Aapka", "Aapke", "Unka", "Unki", "From", "Saved"].contains($0) }
-        let unsupported = numbers.contains { !factText.contains($0) } || names.contains { !factText.contains($0.lowercased()) }
+        let savedNumbers = Set(NumberNormalizer.digitRuns(NumberNormalizer.normalize(factText, secretContext: false)))
+        let unsupported = numbers.contains { !savedNumbers.contains($0) } || names.contains { !factText.contains($0.lowercased()) }
         if unsupported {
             guard keywordHit else { return L.dontKnow(lang) }
             // Read back only a fact about what was asked: a question naming a subject (daughter, car…) never gets a fact
@@ -944,9 +1313,16 @@ public final class Assistant {
     static let refersBack = "\\b(it|its|that|this|those|these|he|she|they|him|her|them|his|their|uske|uski|uska|unka|unki|unke|woh|wo|ye|yeh|isme|usme|wahan|there)\\b|उसके|उसकी|उसका|उनका|वह|वहाँ|इसके|इसका"
 
     func localPrompt(_ q: String, lang: ReplyLang, online: Bool, routed: Bool = false) -> String {
-        policy.stablePrompt
-            ? Prompts.local(question: q, history: recent(), lang: lang, online: online, selfCheck: selfCheckOn, routed: routed)
-            : Prompts.localLegacy(question: q, history: recent(), lang: lang, online: online)
+        var history = recent()
+        // A short follow-up about a public figure needs the exchange naming the subject,
+        // not the other people in a long conversation. Leave the chat itself intact.
+        if turns.last?.route == .local, let prior = history.last, prior.0 == turns.last?.user,
+           Router.isPublicFollowUp(q, previousQuestion: prior.0) {
+            history = [prior]
+        }
+        return policy.stablePrompt
+            ? Prompts.local(question: q, history: history, lang: lang, online: online, selfCheck: selfCheckOn, routed: routed)
+            : Prompts.localLegacy(question: q, history: history, lang: lang, online: online)
     }
 
     /// The conversation the model sees. fullHistory: every turn except vault and camera turns, oldest dropped first
@@ -985,7 +1361,7 @@ public final class Assistant {
         Rules:
         1. Memory: what the user told you earlier in THIS conversation and the saved facts are your only knowledge about the user and their people. Use them, even if the user said them casually.
         2. If the user asks about themselves or their people and the answer is not in the conversation or saved facts, reply exactly: "I don't know. You haven't told me that." (in Hindi: "मुझे नहीं पता, आपने यह मुझे नहीं बताया।"; in Hinglish: "Mujhe nahi pata, aapne yeh mujhe nahi bataya."). Never guess names, numbers or dates about the user.
-        3. If answering needs live information that changes daily (weather, news, scores, prices, train or flight status, what is open now), reply with exactly [SEARCH] and nothing else.
+        3. If answering needs live or current information you cannot know on the phone (weather, news, scores, prices, train or flight status, what is open now, or which product, brand, model or shop to buy from), or the user asks you to check something online, reply with exactly [SEARCH] and nothing else. A short reply to your own question continues that topic.
         4. Answer general knowledge, how-to, advice and explanations yourself.
         5. When the user tells you something, acknowledge it in a few words.
         6. Masked values like •••• are private; never repeat or guess them.
@@ -1001,6 +1377,20 @@ public final class Assistant {
         let cloudReplies = Set(turns.filter { $0.route == .cloud }.map(\.reply))
         let history = recent().map { Prompts.turn("user", $0.0) + Prompts.turn("model", cloudReplies.contains($0.1) ? "(answered from an online search)" : $0.1) }.joined()
         return Prompts.turn("system", sys) + history + Prompts.turn("user", text + "\n(\(Prompts.langRule(lang)))") + "<|turn>model\n"
+    }
+
+    /// Restrict any generated search line to the most recent public
+    /// lookup and the user's follow-up. A private or irrelevant turn
+    /// cannot donate search terms to a new topic.
+    func contextualQuery(_ text: String) async -> String {
+        guard let previous = lastCloudQuestion,
+              [.cloud, .offlineLive, .confirm].contains(turns.last?.route ?? .local),
+              Text.words(text).count <= 9,
+              Text.matches(text, #"\b(and|what about|how about|aur|phir|toh|kal|tomorrow|yesterday|woh|wo|uska|uski|it|that|there|wahan)\b"#)
+        else { return text }
+        let line = await standalone(text, previous: previous)
+        onEvent?(["event": "query_rewrite", "chars": line.count])
+        return line
     }
 
     func llmFirstTurn(_ text: String, raw: String, red: SecretRedactor.Result, lang: ReplyLang, prefix: String, started: Date,
@@ -1044,14 +1434,8 @@ public final class Assistant {
         if reply.contains("[SEARCH]") {
             // Live information. The query is the user's own words (or a rewrite of a short follow-up), never the history.
             let online = isOnline()
-            var question = text
-            if let prev = lastCloudQuestion, Text.words(text).count <= 9,
-               Text.matches(text, "\\b(and|what about|how about|aur|phir|toh|kal|tomorrow|yesterday|woh|wo|uska|uski|it|that|there|wahan)\\b") {
-                question = await standalone(text, previous: prev)
-            }
-            if Text.matches(question, "\\b(there|wahan|wahaan|vahan|udhar)\\b|वहाँ|वहां"), Self.place(in: question) == nil, let place = lastCloudPlace {
-                question = Text.replace(question, "\\b(there|wahan|wahaan|vahan|udhar)\\b|वहाँ|वहां", with: "in \(place)")
-            }
+            var question = turns.isEmpty ? text : await contextualQuery(text)
+            question = resolvedLocation(question)
             if let p = Self.place(in: question) { lastCloudPlace = p }
             lastCloudQuestion = question
             guard online, cloud != nil else {
@@ -1063,12 +1447,12 @@ public final class Assistant {
             if !possessiveNames.isEmpty, Self.place(in: q.query) == nil, q.query.range(of: "[0-9]", options: .regularExpression) == nil {
                 return finish(joined(prefix, L.personalLive(lang)), .blocked, "one model: live question about a person, nothing public left", 0, false)
             }
-            switch OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+            switch OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: outboundMemoryValues,
                                       secretWindowOpen: OutboundGate.secretContext(red, raw), turnUsedPrivateContext: false, policy: policy) {
             case .allow:
-                return await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix)
+                return await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix, secretContext: OutboundGate.secretContext(red, raw))
             case .confirm(let rule, _, let match):
-                pendingCloud = q
+                pendingCloud = CloudOffer(q)
                 return finish(joined(prefix, L.confirmSearch(q.query, lang, rule: rule, match: match)), .confirm, "one model: live, gate \(rule) asks first", 0, false)
             case .block(let rule, let why):
                 return finish(joined(prefix, L.blockedSearch(lang)), .blocked, "one model: live, gate \(rule): \(why)", 0, false)

@@ -97,14 +97,33 @@ public enum Text {
         return out.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
-    public static func isYes(_ s: String) -> Bool {
-        let w = Set(words(s))
-        return !w.isDisjoint(with: ["yes", "yeah", "yep", "ok", "okay", "sure", "haan", "han", "ha", "ji", "theek", "thik", "karo", "हाँ", "हां", "जी", "ठीक"])
+    public enum ConfirmationAction { case general, send, forget }
+
+    /// A positive word inside a refusal or unrelated instruction isn't consent.
+    /// Only accept a whole affirmative reply or a phrase for this exact action.
+    public static func isYes(_ s: String, for action: ConfirmationAction = .general) -> Bool {
+        guard !isNo(s) else { return false }
+        let reply = words(s).joined(separator: " ")
+        switch reply {
+        case "yes", "yeah", "yep", "ok", "okay", "sure", "yes please", "yes go ahead",
+             "go ahead", "please go ahead", "yes do it", "haan", "han", "ha", "haan ji", "ji haan",
+             "theek", "thik", "theek hai", "thik hai", "haan karo", "हाँ", "हां", "जी हाँ",
+             "जी हां", "हाँ जी", "हां जी", "ठीक", "ठीक है", "हाँ करो", "हां करो":
+            return true
+        case "send it", "yes send it", "yes please send it", "please send it", "yes search", "yes search online",
+             "yes check online", "haan bhejo", "bhej do", "haan check karo", "हाँ भेजो", "भेज दो":
+            return action == .send
+        case "yes forget it", "yes forget that", "haan bhool jao", "हाँ भूल जाओ":
+            return action == .forget
+        default:
+            return false
+        }
     }
 
     public static func isNo(_ s: String) -> Bool {
         let w = Set(words(s))
-        return !w.isDisjoint(with: ["no", "nope", "nahi", "nahin", "mat", "cancel", "नहीं", "मत"])
+        return !w.isDisjoint(with: ["no", "nope", "nahi", "nahin", "mat", "cancel", "नहीं", "नही", "मत"])
+            || !w.isDisjoint(with: ["don't", "dont", "not"]) && !w.isDisjoint(with: ["send", "search", "sure", "forget", "share", "delete"])
     }
 
     /// Levenshtein distance, for "within one edit" matching.

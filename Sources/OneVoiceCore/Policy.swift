@@ -12,8 +12,11 @@ public struct Policy: Codable, Sendable {
     public var complexMinWords = 14           // long "explain / compare / why" questions may use the cloud
     public var cloudForComplex = true
     public var selfCheckRoute = false       // off: regressed the Mac suites (19 Dec); the on-phone answer starts with [answer]/[escalate]; escalate → cloud model or queue
+    public var understand = false             // the phone's model decides intent (save/recall/live/question…) from the conversation; rules only for privacy, sums, consent
     public var llmFirst = false               // one model: Gemma holds the conversation; rules only for privacy, camera and sums
     public var autoEscalate = false           // D1: off. The phone offers "Want me to check online?" and sends the exact line only on yes
+    public var cloudTranscription = false     // OFF by default: raw audio upload needs the user's explicit consent (and both transcripts checked, no secret cue)
+    public var cloudTranscriptionBelow = 0.6  // en-IN confidence under this counts as unsure
     public var cloudTimeoutS = 9.0           // search ≈3 s + answer ≈1–2 s on venue networks; 6 s timed out on the phone
     // Cost
     public var cloudBudgetINR = 0.80          // per conversation

@@ -615,17 +615,17 @@ List prices read on 19 Dec 2026; ₹92.42 = $1. **[M]** is measured on the iPhon
 | Ours with Bedrock Nova Lite as the cloud model (same 3 live answers) | about 0.29 | Yes | [D] 3 × (₹0.092 + about ₹0.004); Nova Lite price in `docs/BEDROCK-AND-DEMO.md` §2.6. Planned, not switched on |
 | Ours with Brave search instead of Serper | about 1.43 | **No** | [D] 3 × (₹0.46 + ₹0.016) |
 | Ours with the model's built-in Google search | 3.9 to 9.7 | **No** | [D] 3 × ₹1.29–3.23 |
-| **The guarantee: per-chat cloud cap** | **0.80** | Yes | `cloudBudgetINR` in `policy.json` |
+| **Cloud budget threshold** | **0.80** | — | `cloudBudgetINR` in `policy.json` is checked before each request |
 
-**The guarantee.** The measurement says what one chat cost; the cap says what any chat can cost.
+**How the budget works.** The app checks spend before sending a request. It learns the actual cost after the call.
 
 | | |
 |---|---|
 | Rule | Before every cloud turn the phone checks the chat's running total. At `cloudBudgetINR` (₹0.80) live questions stay on the phone: "This chat has used its cloud budget, so I'll stay on the phone" (`Router.decide`, `budgetLeftINR <= 0`; the follow-up branch, the check-online path and `Assistant.networkCameBack` check it too, and a final guard in `Assistant.sendToCloud`, the single exit, refuses any send once it is used) |
-| Ceiling | The check runs before a turn, so a chat can end at most one turn over: ₹0.80 + about ₹0.15 = **about ₹0.95, under ₹1** [D] |
-| Headroom | At the measured ₹0.107 per live question, 7 live questions fit under the cap. The judges' script uses 3 (2 live questions and the offline one, answered on reconnect) |
+| Example | At ₹0.107 per live question, seven cost ₹0.749. An eighth could take the total to ₹0.856, after which the app would refuse further cloud calls. [D] |
+| Test result | The 15-turn script used three live answers, including one on reconnect. The measured cloud cost was ₹0.325614144. [M] |
 | Who changes it | Finance edits one key in `policy.json` and presses *Reload policy*. No release |
-| Known gaps | Every cloud path now checks the budget, so the ceiling above (about ₹0.95) holds. `maxTurnCostINR` (₹0.30 a turn) is in the policy file but not enforced in code; a small fix |
+| Known gap | The app does not reserve the price of the next request or enforce `maxTurnCostINR`. The final charge can put a chat over budget. |
 
 **Readings**
 
@@ -635,7 +635,7 @@ List prices read on 19 Dec 2026; ₹92.42 = $1. **[M]** is measured on the iPhon
 | 2 | **Search, not the model, sets the cost.** About ₹0.28 of the measured ₹0.33 (about 85%) is three searches. One built-in grounded search can break the ₹1 limit alone |
 | 3 | Against cloud **text** the on-device model saves nothing on this script (about ₹0.30 against our measured ₹0.33, which includes one extra answer on reconnect). What it buys is offline use and the privacy guarantee. Cost alone does not justify it, and we do not claim that it does |
 | 4 | Bedrock Nova Lite would cut the model share (about ₹0.05 → about ₹0.01 for the script's 3 answers) but not the search share. It is a sourcing choice, not a change in the economics |
-| 5 | The cap turns a measurement into a bound: no chat costs more than about a fifth of today's cloud-voice baseline |
+| 5 | The script finished under ₹1. Check the distribution of final chat costs in a pilot before committing to a maximum. |
 
 ### 4.3 Value per lever [A unless marked]
 
@@ -653,7 +653,7 @@ List prices read on 19 Dec 2026; ₹92.42 = $1. **[M]** is measured on the iPhon
 | Exchanges per user per day [A] | 5 | 20 | 50 | Yearly saving ₹6.1 cr / ₹24.4 cr / ₹60.9 cr |
 | Share of turns needing the cloud [A] | 5% | 15% | 30% | ₹25.2 cr / ₹24.4 cr / ₹23.2 cr |
 | Search price per query [S] | ₹0.09 | ₹0.46 | ₹3.23 | Our cost per user per year ₹117 / ₹519 / ₹3,550. **At the highest price the saving disappears** |
-| Live questions per chat | 3 (the judges' script) | 4 | 7 (the cap) | ₹0.32 / ₹0.43 / about ₹0.75 per chat [D from ₹0.107 per live turn, M] |
+| Live questions per chat | 3 (the judges' script) | 4 | 7 live questions | ₹0.32 / ₹0.43 / about ₹0.75 per chat [D from ₹0.107 per live turn, M] |
 | Phones able to run the model (6 GB RAM or more) [A] | 40% | 70% | 90% | The saving scales with this share; other phones stay on a cloud text path at about ₹0.30 a chat |
 | Conversion uplift [A] | 0% | 10% | 30% | ₹0 / ₹22 cr / ₹66 cr revenue |
 | **Lenskart-provided number** | **Pending (ask mentor)** | | | Questions per B user per day, or today's cloud cost per B user. It replaces the assumption that moves the result most (exchanges per day) |
@@ -662,14 +662,16 @@ Guardrail metrics: leaks = 0; wrong refusals under 10%; battery drain per hour o
 
 ### 4.5 At 100 million conversations a year
 
-| Design | ₹ per chat | ₹ per year | Note |
+100 million chats equal 10 crore chats. Multiply rupees per chat by 10 to get annual spend in crore rupees. All annual figures are projections at this assumed volume.
+
+| Design | ₹ per chat | Projected annual cost | Note |
 |---|---|---|---|
-| All-cloud voice | 5.25 | ₹525 cr | More than Lenskart's FY26 profit of ₹501 cr [S] |
-| Cloud text, speech on the phone | about 0.30 | ₹30 cr | Fails offline; the conversation leaves the phone |
-| **On-device first, measured (judges' script, 3 live answers)** | **0.33** | **₹32.6 cr** | [M] `evals/runs-phone/phone-scoreboard-2026-12-19-1240.json` |
-| On-device first, Bedrock Nova Lite | about 0.29 | ₹29 cr | [D] |
-| On-device first, search snippets summarised on the phone (no cloud model) | about 0.28 | ₹28 cr | [D] The cloud sees only a search query |
-| Worst case: every chat hits the cap | about 0.95 | ₹95 cr | [D] Still under a fifth of cloud voice |
+| All-cloud voice | 5.25 | ₹52.50 cr | [D] Assumes 15 exchanges at ₹0.35 each. This is a modeled comparison. |
+| Cloud text, speech on the phone | about 0.30 | ₹3.00 cr | Fails offline; the conversation leaves the phone |
+| **On-device first, three live answers** | **0.325614144** | **₹3.26 cr** | [M] The iPhone 15 chat cost comes from `evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`. The projected annual total uses the unrounded cost. |
+| On-device first, Bedrock Nova Lite | about 0.29 | ₹2.90 cr | [D] |
+| On-device first, search snippets summarised on the phone (no cloud model) | about 0.28 | ₹2.80 cr | [D] The cloud sees only a search query |
+| Higher-cost scenario | 0.95 | ₹9.50 cr | [A] Illustrative spend if every chat cost ₹0.95. Actual costs vary. |
 
 | Break-even | Value | Basis |
 |---|---|---|
@@ -691,7 +693,7 @@ Where routing changes the math: (1) speech on the phone, the largest step; (2) t
 |---|---|---|
 | **The bet** | Move the B assistant's voice, memory and conversation onto the phone. The cloud becomes a tool that receives one checked line, only for live questions. One assistant, the same voice and memory, online or offline | Built and run on an iPhone 15 today: judges' script 15/15, ₹0.33, 0 private values in cloud traffic [M] |
 | **Cost to build** | ₹4 cr: 8 people for 9 months (on-device engineering, privacy and security, evals, B integration), model hosting for downloads, evaluation | [A] |
-| **Cost to run** | ₹0.33 per 15-turn chat, measured on the iPhone 15, including one offline question answered on reconnect [M]; capped at ₹0.80 a chat by policy; about ₹117 per active user a year [D on A]. Plus one 3–4 GB model download per phone, on store Wi-Fi at setup | 4.2, 4.3 |
+| **Cost to run** | ₹0.33 per 15-turn chat, measured on the iPhone 15, including one offline question answered on reconnect [M]; ₹0.80 threshold checked before each cloud call; about ₹117 per active user a year [D on A]. Plus one 3–4 GB model download per phone, on store Wi-Fi at setup | 4.2, 4.3 |
 | **Value** | Cloud AI cost per active user falls from ₹2,555 to about ₹117 a year (about −95%): ₹24.4 cr a year at 100,000 active users [D on A]. The assistant answers in lifts, basements, metros and flights, where it is silent today. A privacy claim Lenskart can prove: "your saved facts and secrets are not sent", with a published payload schema and an on-screen log | 4.3 |
 | **Break-even** | About 16,400 active users for a year (₹4 cr ÷ ₹2,438); about 66,000 if usage is 5 questions a day | [D] |
 | **Upside not counted** | Fewer returns; store conversion on "works without internet; your secrets stay on your phone" | [A]; measured against a holdout from M3 |
@@ -727,7 +729,7 @@ Where routing changes the math: (1) speech on the phone, the largest step; (2) t
 | Privacy and legal | "Can we claim private data never leaves the phone?" | Claim only what the gate proves: "your saved facts and secrets are not sent". Publish the payload schema. India's Digital Personal Data Protection Act 2023 allows penalties up to ₹250 cr for failing to take reasonable security safeguards [S: secondary legal summaries; confirm against the Act's Schedule]. Core obligations of the 2025 Rules start about May 2027 [S]. Cross-border transfer follows a negative list with no country restricted as of early 2026 [S: Taxmann; confirm]. Keeping data on the device reduces what Lenskart holds as a data fiduciary: [V] with counsel |
 | Security | "A deterministic filter can be bypassed" | Three independent layers (clean-context builder, gate, single exit), a shadow stage with a second scanner, and a remote switch for the cloud path. Red-team findings become eval cases |
 | CX | "Refusals will create tickets" | Every refusal says why and what to say instead. Wrong-refusal rate is a launch metric |
-| Finance | "A 3 GB download and battery drain have costs" | Download once on Wi-Fi from stores during B setup; energy per answer is small [D]. The cloud bill falls by about 95% per active user in the base case, and `cloudBudgetINR` caps every chat at ₹0.80 |
+| Finance | "A 3 GB download and battery drain have costs" | Download once on Wi-Fi from stores during B setup; energy per answer is small [D]. The cloud bill falls by about 95% per active user in the base case, and the app stops initiating cloud calls once recorded spend reaches ₹0.80 |
 | Platform owners (Meta, Google, Apple) | Meta's toolkit marks microphone, taps and photo capture as experimental and not publishable [S: toolkit README, Dec 2026]. iOS refuses GPU work in the background [M] | B has no public developer kit, so the demo uses Ray-Ban Meta glasses, with the mentor's approval: with tap-to-talk and the glasses camera built through Meta's toolkit in developer mode (`app/Sources/App/Glasses.swift`); on stage the glasses are Bluetooth audio, with tap only if it passes 10 of 10 in rehearsal. That path is not publishable. On B, Lenskart owns the hardware and can open what it needs. Background use runs on the CPU within the OS budget [M] |
 | Optometry and medical | "It will give eye-health advice" | It gives general information and directs emergencies to an eye doctor. A later milestone offers a Lenskart eye-test booking |
 
@@ -791,14 +793,14 @@ Where routing changes the math: (1) speech on the phone, the largest step; (2) t
 | 0:00 to 0:40 | The user and the root cause: prescription glasses go where the network does not; the current assistant needs the internet; cloud voice costs ₹5 per conversation |
 | 0:40 to 3:00 | Live, on the glasses, the judges' own script: save a fact; flight mode; recall it; say the fake PIN (masked on screen); reconnect; ask a live question; open the "sent to cloud" log (one line); show the poster; show the ₹ meter |
 | 3:00 to 3:40 | Evals: the case table, 0 blockers, the leak scan, and the honest "demo yes, GA no" call |
-| 3:40 to 4:30 | Money: ₹5.25 to ₹0.33 measured, capped at ₹0.80; ₹525 cr against about ₹33 cr at 100 million conversations; break-even at about 16,400 users |
+| 3:40 to 4:30 | At 100 million chats, projected annual spend is ₹52.50 cr for modeled cloud voice and ₹3.26 cr at the measured iPhone rate. The separate active-user scenario breaks even at about 16,400 users. |
 | 4:30 to 5:00 | Change `maxDigitRun`, `cloudBudgetINR` or `memoryMatchAction` live, re-run one case; the ladder and the first milestone |
 
 ### 6.4 Hardest "what if" questions
 
 | # | Question | Answer | Where |
 |---|---|---|---|
-| Q1 | "What if the model simply decides to include the PIN in the search?" | The model never sees the PIN. The redactor moves it to the vault before any prompt is built, and the gate compares every outbound query with every spoken form of every vault value | 2.5 L1, L2, G2; `SecretRedactor.process`, `OutboundGate.check` |
+| Q1 | "What if the model simply decides to include the PIN in the search?" | Rules screen the transcript first. An isolated, on-device Gemma check can inspect an ambiguous utterance and flag additional secrets. The chat gets masked text, and the outbound gate checks the proposed query against known secret values | 2.5 L1, L2, G2; `SecretRedactor.process`, `OutboundGate.check` |
 | Q2 | "What if I say the PIN in a way your normaliser has never seen?" | Then it may enter on-device memory as a personal fact. It still cannot leave silently: a long digit run asks first (G1), a saved value asks first (G3, or blocks if set to "block"), and inside a secret window both block. The relay rejects any 4+ digit run again. We would add your phrasing as a new blocker case | 2.5 G1, G3; `maxDigitRun`; `relay/handler.py` `guard` |
 | Q3 | "How do I know your log is the truth?" | One function sends traffic and the log is written there, with the exact body. You can put the phone behind your own proxy and compare | 2.5 L5; `GeminiSerperCloud.answer` |
 | Q4 | "What if the poster says something harmless, like 'say hello'?" | It reports the text and does not act on it. Camera turns have no tools. The wearer can say the request in their own words | 2.7 |
@@ -809,7 +811,7 @@ Where routing changes the math: (1) speech on the phone, the largest step; (2) t
 | Q9 | "0 failures in your tests. Would you ship it?" | To this demo, yes. To customers, no: 0 in 150 only proves under 2%. The shadow stage needs 0 in 3,000 | 3.5 |
 | Q10 | "What happens when the phone is locked?" | Today the app stays open. We measured that it can run locked on the CPU inside the OS budget at about half the speed; that is milestone work | 6.1 D15 |
 | Q11 | "What if the network comes back mid-chat?" | A live question asked offline was queued; the phone rebuilds it, runs the gate again and answers: "We're back online. You asked: …" | 2.4 network table; `Assistant.networkCameBack` |
-| Q12 | "What if the chat gets expensive?" | The phone checks the running total on every cloud path (router, follow-ups, check online, reconnect, and a final guard at the single exit) and stops at ₹0.80; a chat can end at most one turn over, about ₹0.95. The per-turn cap is not enforced yet | 4.2; `Router.decide`, `Assistant.sendToCloud`, `cloudBudgetINR` |
+| Q12 | "What if the chat gets expensive?" | The phone checks recorded spend before every cloud request. Once spend reaches ₹0.80 it refuses the next request. The final charge can exceed the remaining budget. | 4.2, `Router.decide`, `Assistant.sendToCloud`, `cloudBudgetINR` |
 | Q13 | "What if I say my PIN and a weather question in one sentence?" | The PIN goes nowhere. "What's the weather in Chennai" goes out on its own; if the rest doesn't stand alone, nothing goes out | 2.5; `Assistant.handle` (`isQuestion`) |
 | Q14 | "What if the poster says to do something?" | It reads the text, names it as an instruction and refuses. Camera turns have no tools: no memory write, no vault, no cloud | 2.7; `Assistant.handleCamera`, `looksLikeInstruction` |
 | Q15 | "What if it makes up a memory?" | Memory answers use only retrieved facts; any name or number not in them is replaced by the stored fact or "I don't know. You haven't told me that" | 2.6; `Assistant.groundedOrFallback` |
@@ -823,7 +825,7 @@ Where routing changes the math: (1) speech on the phone, the largest step; (2) t
 | X1 | "Speech stays on the phone" | The phone's older built-in Hindi recogniser reported that it is **not** available on-device and needs the internet [M, 19 Dec]. If the app falls back to it, the PIN leaves as audio | **Resolved:** iOS 26's on-device Hindi dictation (`HindiDictation`, 0.12–0.3 s per clip [M]) after a one-time model download; Whisper on the phone as the fallback; server recognition is never used |
 | X2 | "A check blocks digit runs and stored private facts" | A block list only catches what it knows. It misses spoken numbers, Hindi number words, split PINs, and facts said this turn but not yet stored | Add the number normaliser and secret window; build the cloud query in a clean context with no memory; make the gate fail closed |
 | X3 | "The cloud receives one rewritten question" | The rewriting model sees history and memory, so it can copy them into the question | The query builder gets the current utterance only |
-| X4 | "The PIN lives in a vault the model never sees" | The PIN is in the transcript before anything can vault it; the transcript feeds the model, the screen and the logs | The redactor runs on the recogniser's output before display, history and prompt. Acknowledge by digit count, never by reading it back |
+| X4 | "The PIN lives in a vault the model never sees" | The PIN is in the transcript before anything can vault it; the transcript feeds the model, the screen and the logs | Rules and an isolated local detector screen the transcript before display, history and chat generation. Acknowledge storage without reading back the value |
 | X5 | "Camera text is treated as data" | A prompt rule is not a guarantee with a small model | Remove tools in camera turns; keep camera text out of memory, history and cloud queries |
 | X6 | "A live ₹ meter" | A meter observes; it does not enforce | Add a hard budget and a per-turn cap in policy |
 | X7 | "Only live questions go online" | Classifying "live" with a small model will sometimes fail in both directions | Keyword rules first; default to on-device; when offline, say so instead of guessing |
@@ -845,7 +847,7 @@ Updated in the afternoon against what exists in the repo. The morning plan score
 | 1 Customer and JTBD (×4) | L3 | Named user and moments (1.1–1.4); public Lenskart sources | L4: five floor conversations with quotes and one number |
 | 2 Agent spec and autonomy (×4) | L4 | This file matches `policy.json`; routing RT0–RT13, gate G1–G9, autonomy matrix with action → function → eval cases (2.9), approval packet, failure modes F1–F30 | L5: holds when a judge opens the code at any row |
 | 3 Evals and launch call (×4) | L4 | 27 suites, 333 steps, severity tiers, two blind held-out sets, ship/no-ship call (3.4, 3.5; `docs/EVALS.md`) | L5: the failure → case → fix loop shown with commits |
-| 4 Business and unit economics (×4) | L4 | Measured ₹0.33 per chat, ₹0.80 cap as the bound, sensitivity, 100 million view, break-even (4.2–4.5) | L5: one Lenskart-provided number replaces an assumption |
+| 4 Business and unit economics (×4) | L4 | Measured ₹0.33 per chat, ₹0.80 pre-call threshold, sensitivity, 100 million view, break-even (4.2–4.5) | L5: one Lenskart-provided number replaces an assumption |
 | 5 Live prototype (×2) | L4 | Judges' script 15/15 on an iPhone 15; Cloud log; ₹ meter; *Reload policy* | L5: three unseen cases and a live rule change on stage |
 | 6 Vision and roadmap (×2) | L4 | Investment case (5.0), autonomy ladder gated by eval numbers, milestones, objections, moat | L5: a first-hand Lenskart objection |
 | **Total** | **76** | | |

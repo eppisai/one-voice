@@ -42,7 +42,7 @@ Sources (**pre-event measurements, 9 Dec**): the model benchmark on the Mac (not
 - **Why E2B:** the best quality that is fast on the phone, and the only small model with 2/2 Hindi and 7/7 sensitive-data labels [M].
 - **Runtime:** on screen, Metal gives 26–27.5 tok/s and a 0.10 s first token [M]. iOS refuses the GPU 0.9 s after the app leaves the screen. On the CPU: 10–14 tok/s and a 0.31–0.34 s first token, but iOS kills an app using more than 48 s of CPU per 60 s; under a governor it ran 244 s with no kill [M, iPhone 15, 19 Dec]. The app runs on screen; the locked mode is measured, not built.
 - **Memory settings:** batch 256 halves the scratch buffer (552 → 276 MiB); the 4,096-token context costs only 36 MiB [M, Mac, pre-event, 18 Dec].
-- **Classifier check (Mac only, by a code reviewer):** on 4-way routing, Laya scored 33/60 against Gemma 4 E2B's 48/60, so nothing changes and no extra classifier is added [M, reported by the reviewer; results file not in the repo].
+- **Classifier check (Mac only, synthetic cases, by a code reviewer):** on 4-way routing, Laya scored 33/60 against Gemma 4 E2B's 48/60, so nothing changes and no extra classifier is added [M, reported by the reviewer; results file not in the repo].
 - **Roadmap:** FunctionGemma 270M (288 MB) as a fast first-pass decider, only after fine-tuning on 200+ Hindi and Hinglish decision examples, and only if it beats E2B on our probes. No published router work tests Hinglish [S].
 - **Trade-offs:** a 3.1 GiB download; small-fact slips ("a leap year has thirty-sixteen days" [M]); arithmetic goes to code (`Calculator.answer`).
 
@@ -139,6 +139,7 @@ Sources: the poster images and results are on the build Mac, not in the repo. Th
 - **Rules first:** spoken numbers become digits; a PIN, OTP or password goes to the keychain vault, so the answering model never sees it (the isolated on-phone check below does read the raw sentence); the outbound gate (G1–G9) checks every request. These decisions take under 5 ms [M].
 - **Isolated Gemma check** (`modelSecretCheck`): no history, no tools, output locked by a grammar, and it can only add a secret. Probe: 15/17 correct, 6/8 secrets caught, 0/9 false alarms, 0.22 s on the Mac [M, probe]. The built check has its own suite, [`evals/secret-model.json`](../evals/secret-model.json). It missed Hindi number words and a misheard PIN.
 - **Why both:** blind testing found two passwords the rules alone missed (P23b, P25) [M, [`docs/EVALS.md`](EVALS.md) §5.5]. The model missed 2 of 8, so it is a second net, not the only one.
+- **Rejected alternative:** Laya as a standalone secret classifier flagged 19 of 30 harmless sentences (Mac, synthetic cases, by a code reviewer), against 0 of 9 for the isolated Gemma check on its own (smaller) set. No new model goes on the phone [M, reported by the reviewer; results file not in the repo].
 
 ## 8. Routing and memory
 

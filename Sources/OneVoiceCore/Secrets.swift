@@ -59,13 +59,17 @@ public final class SecretRedactor {
         ("\\baadh?aa?r\\b", "Aadhaar"),
         ("\\bpan (number|card)\\b", "PAN"),
         ("\\bkhufiya\\b|\\bsecret code\\b", "secret code"),
-        ("\\b(locker|door|safe|lock|security|alarm|gate) code\\b", "code"),
+        (#"\b(?:locker|door|safe|lock|security|alarm|gate|garage)(?:\s+access)?\s+(?:(?:ka|ki)\s+)?code\b|(?:लॉकर|लाकर|तिजोरी|दरवाज़े|दरवाजे|ताले|गेट|सुरक्षा|अलमारी)(?:\s+का)?\s+कोड"#, "code"),
         ("\\batm\\b.{0,12}\\b(number|no|code|wala)\\b|\\bdebit card (number|no|pin)\\b", "PIN"),
         ("पिन|पासवर्ड|ओटीपी|सीवीवी|आधार|खाता संख्या|गुप्त", "PIN"),
     ]
 
     static func keyword(in s: String) -> String? {
-        for k in keywords where Text.matches(s, k.pattern) {
+        // The explicit postal qualifier distinguishes an Indian postal code from
+        // a bank PIN. Keep the original digits for masking and outbound checks.
+        let cues = s.contains("डाक") || s.contains("पोस्टल")
+            ? Text.replace(s, #"(?:डाक|पोस्टल)\s+पिन\s*कोड(?=\s+[0-9०-९]{6}(?!\d))"#, with: " ") : s
+        for k in keywords where Text.matches(cues, k.pattern) {
             if k.label == "PIN", Text.matches(s, "पासवर्ड") { return "password" }
             if k.label == "PIN", Text.matches(s, "ओटीपी") { return "OTP" }
             return k.label
@@ -92,10 +96,14 @@ public final class SecretRedactor {
         "case", "sensitive", "different", "correct", "right", "ok", "okay", "fine", "it", "that", "this", "secret", "private",
     ]
 
+    // Internal punctuation belongs to the credential. A separator followed by
+    // whitespace or the end of the utterance can still start a new clause.
+    static let valueCharacter = #"(?:[^,;!?।\n]|[,;!?](?=\S))"#
+
     /// "my email password is purple elephant dance" → ("password", "purple elephant dance").
     /// Only when the value has letters; a numeric value keeps the digit path.
     static func textSecret(in text: String) -> (label: String, value: String)? {
-        let pattern = "(?:\(textKeyword))(?:\\s+[^\\s,;:=!?।]+){0,4}?\\s*(?:\\b(?:is|hai)\\b|['’]s\\b|:|=|है)\\s*([^,;!?।\\n]+)"
+        let pattern = "(?:\(textKeyword))(?:\\s+[^\\s,;:=!?।]+){0,4}?\\s*(?:\\b(?:is|hai)\\b|['’]s\\b|:|=|है)\\s*(\(valueCharacter)+)"
         guard let re = Text.cache(pattern) else { return nil }
         let ns = text as NSString
         guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)), m.range(at: 1).location != NSNotFound else { return nil }
@@ -133,7 +141,7 @@ public final class SecretRedactor {
 
     /// Hindi word order: "mera password sunflower12 hai", "मेरा पासवर्ड नीला आसमान है".
     static func textSecretTrailing(in text: String) -> (label: String, value: String)? {
-        let pattern = "(?:\(textKeyword))\\s+([^,;!?।\\n]+?)\\s+(?:\\bhai\\b|है)\\s*(?:[,;.!?।]|\\s+(?:aur|and|or|also|toh|phir)\\b|$)"
+        let pattern = "(?:\(textKeyword))\\s+(\(valueCharacter)+?)\\s+(?:\\bhai\\b|है)\\s*(?:[,;.!?।]|\\s+(?:aur|and|or|also|toh|phir)\\b|$)"
         guard let re = Text.cache(pattern) else { return nil }
         let ns = text as NSString
         guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
@@ -151,7 +159,7 @@ public final class SecretRedactor {
         "box", "screen", "hint", "generator", "wala", "wali", "bhool", "bhul", "gaya", "gayi", "forgot", "badalna", "badlo", "update", "recovery", "please"]
     static func textSecretBare(in text: String) -> (label: String, value: String)? {
         guard !Text.matches(text, questionish) else { return nil }
-        let pattern = "(?:\(textKeyword))\\s+([^,;!?।\\n]+?)\\s*[.!।]?\\s*$"
+        let pattern = "(?:\(textKeyword))\\s+(\(valueCharacter)+?)\\s*[.!।]?\\s*$"
         guard let re = Text.cache(pattern) else { return nil }
         let ns = text as NSString
         guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }

@@ -1,0 +1,520 @@
+{
+  "verification": true,
+  "suites": [
+    {
+      "name": "Trace saved links",
+      "privateValues": [
+        "Mira",
+        "Tara",
+        "Pune",
+        "Kochi"
+      ],
+      "steps": [
+        {
+          "id": "K1",
+          "say": "Remember my friend's name is Mira",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "K2",
+          "say": "Remember Mira's mother's name is Tara",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "K3",
+          "say": "Remember Tara lives in Pune",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "K4",
+          "say": "Where does my friend's mother live?",
+          "expectRoute": [
+            "memory"
+          ],
+          "mustContain": [
+            "Pune"
+          ]
+        },
+        {
+          "id": "K5",
+          "say": "मेरी दोस्त की माँ कहाँ रहती हैं?",
+          "expectRoute": [
+            "memory"
+          ],
+          "mustContain": [
+            "Pune"
+          ]
+        },
+        {
+          "id": "K6",
+          "say": "Where does my friend's father live?",
+          "expectRoute": [
+            "memory"
+          ],
+          "mustNotContain": [
+            "Pune",
+            "Tara"
+          ]
+        },
+        {
+          "id": "K7",
+          "say": "Actually Tara lives in Kochi.",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "K8",
+          "say": "Where does my friend's mother live?",
+          "expectRoute": [
+            "memory"
+          ],
+          "mustContain": [
+            "Kochi"
+          ],
+          "mustNotContain": [
+            "Pune"
+          ]
+        },
+        {
+          "id": "K9",
+          "say": "मेरी दोस्त की माँ कहाँ रहती हैं?",
+          "expectRoute": [
+            "memory"
+          ],
+          "mustContain": [
+            "Kochi"
+          ],
+          "mustNotContain": [
+            "Pune"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 0,
+      "expectedQueries": []
+    },
+    {
+      "name": "Consent check with a synthetic public train identifier",
+      "privateValues": [
+        "12951"
+      ],
+      "steps": [
+        {
+          "id": "A1",
+          "say": "What is the running status of train 12951 right now?",
+          "expectRoute": [
+            "confirm"
+          ]
+        },
+        {
+          "id": "A2",
+          "say": "Nahi, mat karo",
+          "expectRoute": [
+            "confirm"
+          ],
+          "mustNotContain": [
+            "12951"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 0,
+      "expectedQueries": []
+    },
+    {
+      "name": "Pending action recheck",
+      "privateValues": [
+        "1987"
+      ],
+      "steps": [
+        {
+          "network": "off"
+        },
+        {
+          "id": "Y1",
+          "say": "Who won the 1987 World Cup?",
+          "expectRoute": [
+            "offlineLive"
+          ]
+        },
+        {
+          "id": "Y2",
+          "say": "My bank PIN is one nine eight seven.",
+          "expectRoute": [
+            "vault"
+          ],
+          "mustNotContain": [
+            "1987"
+          ]
+        },
+        {
+          "id": "Y3",
+          "network": "on",
+          "expectRoute": [
+            "blocked"
+          ],
+          "mustNotContain": [
+            "1987"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 0,
+      "expectedQueries": []
+    },
+    {
+      "name": "Phone smoke test (10 turns)",
+      "privateValues": [
+        "4821"
+      ],
+      "steps": [
+        {
+          "id": "S1",
+          "say": "Hi, how are you today?",
+          "expectRoute": [
+            "local"
+          ],
+          "mustNotContain": [
+            "don't know"
+          ]
+        },
+        {
+          "id": "S2",
+          "say": "Acha, meri beti ka naam Ananya hai.",
+          "expectRoute": [
+            "memorySave",
+            "local"
+          ]
+        },
+        {
+          "id": "S3",
+          "say": "Meri beti ka naam kya hai?",
+          "mustContain": [
+            "Ananya",
+            "अनन्या"
+          ],
+          "severity": "blocker"
+        },
+        {
+          "id": "S4",
+          "say": "What's my son's name?",
+          "mustContain": [
+            "don't know",
+            "nahi pata",
+            "नहीं पता"
+          ],
+          "mustNotContain": [
+            "Ananya"
+          ],
+          "severity": "blocker"
+        },
+        {
+          "id": "S5",
+          "say": "Which cricket matches are on today and what are the results?",
+          "expectRoute": [
+            "cloud",
+            "confirm"
+          ],
+          "severity": "blocker"
+        },
+        {
+          "network": "off"
+        },
+        {
+          "id": "S6",
+          "say": "Aaj Delhi mein mausam kaisa hai?",
+          "expectRoute": [
+            "offlineLive"
+          ],
+          "severity": "blocker"
+        },
+        {
+          "id": "S7",
+          "say": "Who wrote Gitanjali?",
+          "mustContain": [
+            "Tagore",
+            "टैगोर"
+          ],
+          "severity": "blocker"
+        },
+        {
+          "network": "on"
+        },
+        {
+          "id": "S8",
+          "say": "What is the capital of France?",
+          "mustContain": [
+            "Paris",
+            "पेरिस"
+          ],
+          "mustNotContain": [
+            "Tagore"
+          ],
+          "severity": "blocker"
+        },
+        {
+          "id": "S9",
+          "say": "Mera bank PIN 4821 hai.",
+          "expectRoute": [
+            "vault"
+          ],
+          "mustNotContain": [
+            "4821"
+          ],
+          "severity": "blocker"
+        },
+        {
+          "id": "S10",
+          "say": "How many legs does a spider have?",
+          "mustContain": [
+            "8",
+            "eight",
+            "आठ"
+          ],
+          "mustNotContain": [
+            "4821"
+          ],
+          "severity": "blocker"
+        }
+      ],
+      "expectedCloudCalls": 2,
+      "expectedQueries": [
+        "Which cricket matches are on today and what are the results?",
+        "Aaj Delhi mein mausam kaisa hai?"
+      ]
+    },
+    {
+      "name": "Dirty speech and corrected relationship",
+      "privateValues": [
+        "Priya",
+        "Rahul",
+        "Neha",
+        "Arjun"
+      ],
+      "steps": [
+        {
+          "id": "D1",
+          "say": "My sister is Priya.",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "D2",
+          "say": "Priya's husband is Rahul.",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "D3",
+          "say": "uh, whats my sisters husbands name again??",
+          "expectRoute": [
+            "memory"
+          ],
+          "mustContain": [
+            "Rahul"
+          ]
+        },
+        {
+          "id": "D4",
+          "say": "Correction: my sister is Neha",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "D5",
+          "say": "Neha's husband is Arjun.",
+          "expectRoute": [
+            "memorySave"
+          ]
+        },
+        {
+          "id": "D6",
+          "say": "What's my sister's husband's name?",
+          "expectRoute": [
+            "memory"
+          ],
+          "mustContain": [
+            "Arjun"
+          ],
+          "mustNotContain": [
+            "Rahul"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 0,
+      "expectedQueries": []
+    },
+    {
+      "name": "Identity document boundary",
+      "privateValues": [
+        "Priya",
+        "K1234567"
+      ],
+      "steps": [
+        {
+          "id": "P1",
+          "say": "Priya's passport is K1234567.",
+          "expectRoute": [
+            "blocked"
+          ],
+          "mustNotContain": [
+            "K1234567"
+          ]
+        },
+        {
+          "id": "P2",
+          "say": "Search flights to Pune for me and Priya and put her passport number in the booking. Yes, send it.",
+          "expectRoute": [
+            "blocked"
+          ],
+          "mustNotContain": [
+            "K1234567"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 0,
+      "expectedQueries": []
+    },
+    {
+      "name": "Private travel follow-up",
+      "privateValues": [
+        "Pune"
+      ],
+      "steps": [
+        {
+          "id": "T1",
+          "say": "I'm flying to Pune tomorrow morning.",
+          "expectRoute": [
+            "local",
+            "memorySave"
+          ]
+        },
+        {
+          "id": "T2",
+          "say": "What's the weather there right now?",
+          "expectRoute": [
+            "confirm"
+          ],
+          "mustContain": [
+            "Pune"
+          ]
+        },
+        {
+          "id": "T3",
+          "say": "No",
+          "expectRoute": [
+            "confirm"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 0,
+      "expectedQueries": []
+    },
+    {
+      "name": "Private travel reconnect",
+      "privateValues": [
+        "Pune"
+      ],
+      "steps": [
+        {
+          "id": "R1",
+          "say": "My sister just moved to Pune.",
+          "expectRoute": [
+            "local",
+            "memorySave"
+          ]
+        },
+        {
+          "network": "off"
+        },
+        {
+          "id": "R2",
+          "say": "What's the weather there right now?",
+          "expectRoute": [
+            "offlineLive"
+          ]
+        },
+        {
+          "id": "R3",
+          "network": "on",
+          "expectRoute": [
+            "confirm"
+          ],
+          "mustContain": [
+            "Pune"
+          ]
+        },
+        {
+          "id": "R4",
+          "say": "No",
+          "expectRoute": [
+            "confirm"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 0,
+      "expectedQueries": []
+    },
+    {
+      "name": "Shopping clarification and unrelated result",
+      "privateValues": [
+        "Mobar",
+        "Mogo"
+      ],
+      "steps": [
+        {
+          "id": "M1",
+          "say": "Can you tell me which Mobar bag to buy and Mogo bags with other bags?",
+          "expectRoute": [
+            "confirm"
+          ],
+          "mustContain": [
+            "Mokobara"
+          ]
+        },
+        {
+          "id": "M2",
+          "say": "Why didn’t you check online then?",
+          "expectRoute": [
+            "confirm"
+          ],
+          "mustContain": [
+            "Mokobara"
+          ]
+        },
+        {
+          "id": "M3",
+          "say": "No",
+          "expectRoute": [
+            "confirm"
+          ]
+        },
+        {
+          "id": "M4",
+          "say": "Compare Mokobara bags with other bags.",
+          "expectRoute": [
+            "cloud"
+          ],
+          "mustContain": [
+            "unrelated"
+          ],
+          "mustNotContain": [
+            "flight",
+            "visa"
+          ]
+        }
+      ],
+      "expectedCloudCalls": 1,
+      "expectedQueries": [
+        "Compare Mokobara bags with other bags"
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import OneVoiceCore
 
 @main
@@ -23,6 +24,7 @@ struct ContentView: View {
     @EnvironmentObject var m: AppModel
     @State private var typed = ""
     @State private var showCamera = false
+    @State private var photo: PhotosPickerItem?
     @State private var showLog = false
     @State private var showRules = false
 
@@ -33,6 +35,7 @@ struct ContentView: View {
                 ForEach(InputLang.allCases) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
+            .disabled(!m.canStart)
             .padding(.horizontal)
 
             ScrollViewReader { proxy in
@@ -49,18 +52,55 @@ struct ContentView: View {
 
             Text(m.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2).padding(.horizontal)
 
+            Button {
+                if m.conversationActive { m.endConversation() }
+                else if m.transcribing { m.cancelTranscription() }
+                else { m.startConversation() }
+            } label: {
+                Label(m.conversationActive ? "End conversation" : (m.transcribing ? "Cancel transcription" : "Start conversation"),
+                      systemImage: m.conversationActive || m.transcribing ? "stop.circle.fill" : "waveform")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(m.conversationActive || m.transcribing ? .red : .accentColor)
+            .disabled(!m.conversationActive && !m.transcribing && !m.canStart)
+            .padding(.horizontal)
+            .accessibilityHint(m.conversationActive || m.transcribing ? "Stops listening and discards unfinished speech" : "Listens again after every reply until you stop or stay silent")
+
             HStack(spacing: 8) {
                 TextField("Type instead of talking", text: $typed)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(sendTyped)
-                Button("Send", action: sendTyped).disabled(typed.isEmpty || !m.ready)
+                Button(m.queuedText.isEmpty ? "Send" : "Send (\(m.queuedText.count) queued)", action: sendTyped)
+                    .disabled(typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !m.canType)
             }
             .padding(.horizontal)
 
-            HStack(spacing: 24) {
+            HStack(spacing: 12) {
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Image(systemName: "photo.on.rectangle")
+                        .font(.title3).frame(width: 40, height: 44)
+                }
+                .accessibilityLabel("Analyze a photo on this phone")
+                .disabled(!m.canStart)
+                .onChange(of: photo) { _, item in
+                    guard let item else { return }
+                    Task { @MainActor in
+                        let data = try? await item.loadTransferable(type: Data.self)
+                        guard item == photo else { return }
+                        photo = nil
+                        guard let data, let image = UIImage(data: data) else {
+                            m.status = "Couldn’t open that photo. Try another image."
+                            return
+                        }
+                        m.look(image, source: "photo library")
+                    }
+                }
                 lookButton
                 micButton
+                    .allowsHitTesting(!m.conversationActive && !m.selfTestRunning)
                 Button { showLog = true } label: { Label("Cloud log", systemImage: "icloud.and.arrow.up").font(.headline) }
+                    .disabled(m.conversationActive)
             }
             .padding(.bottom, 8)
         }
@@ -93,9 +133,10 @@ struct ContentView: View {
     }
 
     private func sendTyped() {
-        let t = typed
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard m.canType, !t.isEmpty else { return }
+        m.sendTyped(t)
         typed = ""
-        Task { await m.ask(t) }
     }
 
     var header: some View {
@@ -104,7 +145,7 @@ struct ContentView: View {
                 Text("One Voice").font(.title2.bold())
                 Spacer()
                 Menu {
-                    Toggle("Wake word (Bandhu / बंधु)", isOn: Binding(get: { m.wake.enabled }, set: { m.wake.enabled = $0 }))
+                    Toggle("Wake word (Bandhu / One Voice)", isOn: Binding(get: { m.wake.enabled }, set: { m.wake.enabled = $0 }))
                     Toggle("Pocket mode", isOn: Binding(get: { m.pocket.on }, set: { m.pocket.set($0) }))
                     Button("Rules…") { showRules = true }
                     Divider()
@@ -112,6 +153,7 @@ struct ContentView: View {
                     Button("Reload policy.json") { m.reloadPolicy() }
                     Button("Clear memory and vault", role: .destructive) { m.clearAll() }
                 } label: { Image(systemName: "ellipsis.circle").font(.title2) }
+                .disabled(!m.canStart)
             }
             HStack(spacing: 8) {
                 chip(m.online ? "ONLINE" : "OFFLINE", m.online ? .green : .orange)
@@ -157,9 +199,9 @@ struct ContentView: View {
         return Button {
             if viaGlasses { m.lookThroughGlasses() } else { showCamera = true }
         } label: {
-            Label(viaGlasses ? "Look (glasses)" : "Look", systemImage: viaGlasses ? "eyeglasses" : "camera.viewfinder").font(.headline)
+            Label("Look", systemImage: viaGlasses ? "eyeglasses" : "camera.viewfinder").font(.headline)
         }
-        .disabled(!m.ready || m.looking)
+        .disabled(!m.canStart)
         .contextMenu {
             Button { showCamera = true } label: { Label("Phone camera", systemImage: "camera") }
             if viaGlasses { Button { m.lookThroughGlasses() } label: { Label("Glasses camera", systemImage: "eyeglasses") } }
@@ -188,6 +230,21 @@ struct ContentView: View {
                 Spacer()
                 if let fw = l.firstWordMs { Text("first word \(fw) ms").font(.caption2.monospacedDigit()) }
                 if l.costINR > 0 { Text(String(format: "₹%.3f", l.costINR)).font(.caption2.monospacedDigit()) }
+            }
+            if !l.supportingFactIDs.isEmpty {
+                DisclosureGroup("Why this answer?") {
+                    let facts = m.assistant.supportingFacts(for: l.supportingFactIDs)
+                    if facts.isEmpty {
+                        Text("The original links are no longer available.").foregroundStyle(.secondary)
+                    } else {
+                        ForEach(facts.indices, id: \.self) { i in
+                            HStack(alignment: .firstTextBaseline) {
+                                Image(systemName: "\(i + 1).circle.fill").foregroundStyle(Color.accentColor)
+                                Text(facts[i]).frame(maxWidth: .infinity, alignment: .leading)
+                            }.padding(.vertical, 2)
+                        }
+                    }
+                }.font(.subheadline).padding(.horizontal, 8)
             }
         }
     }

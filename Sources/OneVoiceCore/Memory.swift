@@ -24,6 +24,28 @@ public final class MemoryStore {
 
     public var active: [MemoryFact] { facts.filter { !$0.superseded } }
 
+    /// Stage approved facts without overwriting any existing record.
+    func addReviewed(_ items: [String], lang: ReplyLang) -> Bool {
+        guard !items.isEmpty else { return false }
+        let staging = MemoryStore(url: nil)
+        staging.facts = facts
+        for text in items where !staging.isRepeat(text) {
+            guard staging.conflict(for: text) == nil, staging.add(text, lang: lang) == nil else { return false }
+        }
+        if let url {
+            do {
+                let data = try JSONEncoder().encode(staging.facts)
+                #if os(iOS)
+                try data.write(to: url, options: [.atomic, .completeFileProtection])
+                #else
+                try data.write(to: url, options: .atomic)
+                #endif
+            } catch { return false }
+        }
+        facts = staging.facts
+        return true
+    }
+
     public func clear() { facts = []; persist() }
 
     /// Forget really deletes: the facts are removed from the file, not just hidden.
@@ -64,7 +86,9 @@ public final class MemoryStore {
             for m in Text.all(f.text, "(?:name is|named|called|naam hai|naam|नाम है|नाम)\\s+([A-Za-z\\u0900-\\u097F]{2,})") {
                 if let last = m.split(separator: " ").last { out.insert(String(last).lowercased()) }
             }
-            for m in Text.all(f.text, "(?:sister|brother|mother|father|wife|husband|son|daughter|friend|boss|colleague|neighbour|neighbor|cousin|behen|bhai|beti|beta|dost|saheli|padosi|padosan)\\s+([A-Z][a-z]{2,})") {
+            // In "meri behen Pune mein rehti hai", Pune is the location.
+            // An explicit "name is Pune" still wins via the first pattern.
+            for m in Text.all(f.text, "(?:sister|brother|mother|father|wife|husband|son|daughter|friend|boss|colleague|neighbour|neighbor|cousin|behen|bhai|beti|beta|dost|saheli|padosi|padosan)\\s+([A-Z][a-z]{2,})\\b(?!\\s+(?:mein|me|में)\\s+(?:reht|raht|रहत))") {
                 if let last = m.split(separator: " ").last { out.insert(String(last).lowercased()) }
             }
         }
@@ -133,6 +157,12 @@ public final class MemoryStore {
     public static func shouldSave(_ text: String) -> Bool {
         if Text.matches(text, explicit) { return true }
         let t = stripDiscourse(text)
+        let words = Set(Text.words(t))
+        if !words.isDisjoint(with: ["सुझाओ", "सुझाइए"])
+            || (!words.isDisjoint(with: ["suggest", "recommend", "सजेस्ट", "सुझाना"])
+                && !words.isDisjoint(with: ["mujhe", "muje", "karo", "karna", "kijiye", "please", "मुझे", "करो", "करना", "कीजिए"])) {
+            return false
+        }
         let core = Text.replace(t, timeLead, with: "")
         guard Text.matches(core, firstPersonFact) || Text.matches(t, habitFact) || Text.matches(t, leadInFact),
               !Text.matches(t, question), !Text.matches(t, request) else { return false }
@@ -160,6 +190,15 @@ public final class MemoryStore {
         facts.append(MemoryFact(text: cleanNoGreeting.isEmpty ? text : cleanNoGreeting, lang: lang))
         persist()
         return replaced
+    }
+
+    /// Edit the exact fact that supplied a correction's subject. A shared verb
+    /// or negation alone must never retire an unrelated memory.
+    func replaceFact(_ old: MemoryFact, with text: String) {
+        guard let index = facts.firstIndex(where: { $0.id == old.id && !$0.superseded }) else { return }
+        facts[index].superseded = true
+        facts.append(MemoryFact(text: text, lang: old.lang))
+        persist()
     }
 
     // MARK: Recall

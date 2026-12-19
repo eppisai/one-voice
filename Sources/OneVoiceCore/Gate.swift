@@ -21,7 +21,13 @@ public enum QueryBuilder {
             q = Text.replace(q, "\\b\(NSRegularExpression.escapedPattern(for: n))('s|’s)?\\b", with: "")
         }
         q = Text.replace(q, "\\s+", with: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,.!"))
-        if q.count > policy.maxQueryChars { q = String(q.prefix(policy.maxQueryChars)) }
+        // Do not cut a question or a private value in half. Shorten common units
+        // and instructions only. G6 rejects anything still over the limit.
+        if q.count > policy.maxQueryChars {
+            q = Text.replace(q, #"\b(?:km|kilomet(?:er|re)s?) per hour\b"#, with: "km/h")
+            q = Text.replace(q, #"\bthe distance is (\d+(?:\.\d+)?) km\b"#, with: "$1 km apart")
+            q = Text.replace(q, #"\bexplain step by step$"#, with: "Show steps")
+        }
         return CloudQuery(query: q, replyLang: lang, needsSearch: needsSearch)
     }
 }
@@ -36,6 +42,15 @@ public enum GateDecision: Equatable, Sendable {
 
 /// Deterministic outbound check (rules G1–G8). Fails closed.
 public enum OutboundGate {
+    /// Government identifiers are outside the app's supported vault and tool scopes.
+    /// Public questions about renewal, fees and offices remain available.
+    static func containsIdentityRequest(_ text: String) -> Bool {
+        let kind = #"\b(?:passport|aadhaar|aadhar|pan\s+card)\b|पासपोर्ट|आधार"#
+        guard Text.matches(text, kind) else { return false }
+        let detail = #"\b(?:numbers?|no|id|details?|digits?|share|insert|enter|attach|include|upload|bhej\w*|daal\w*)\b|नंबर|नम्बर|संख्या|भेज|डाल|\p{Nd}|[A-Z]\s*[0-9]{7}"#
+        return Text.matches(text, detail)
+    }
+
     static let possessive = "\\b(my|mine|our|mera|meri|mere|hamara|humara|apna|apni)\\b|मेरा|मेरी|मेरे|हमारा"
     static let contact = "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}|https?://|www\\.|\\+91|\\b[6-9][0-9]{9}\\b|\\b(flat|house|plot) (no|number)\\b"
     static let relation = "\\b(sister|brother|mother|father|mom|dad|wife|husband|son|daughter|friend|boss|uncle|aunt|behen|bhai|maa|papa|beti|beta|dost)\\b"
@@ -101,6 +116,7 @@ public enum OutboundGate {
 
     public static func check(_ q: CloudQuery, vaultValues: [String], memoryValues: [String], secretWindowOpen: Bool,
                              turnUsedPrivateContext: Bool, policy: Policy) -> GateDecision {
+        if containsIdentityRequest(q.query) { return .block(rule: "G10", why: "identity document outside tool scope") }
         // R4: the line itself naming a secret ("PIN", "OTP", a misheard "PEN") counts as being right after one.
         let secretWindowOpen = secretWindowOpen || namesSecret(q.query)
         let normalized = NumberNormalizer.normalize(q.query, secretContext: secretWindowOpen)

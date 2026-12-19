@@ -3,7 +3,7 @@ import Foundation
 /// Exact answers for arithmetic and common unit conversions, so a small model never guesses numbers.
 public enum Calculator {
     static func fmt(_ x: Double) -> String {
-        if abs(x - x.rounded()) < 1e-9 { return String(Int(x.rounded())) }
+        if abs(x - x.rounded()) < 1e-9, let n = Int(exactly: x.rounded()) { return String(n) }
         return String(format: "%.2f", x).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)
     }
 
@@ -34,6 +34,7 @@ public enum Calculator {
         func say(_ en: String, _ hi: String, _ hg: String) -> String { L.pick(lang, en, hi, hg) }
         if let d = dayAfter(t, lang: lang) { return d }
         if let c = clockAfter(t, lang: lang) { return c }
+        if let answer = wordProblem(t, lang: lang) { return answer }
 
         // 18% of 4500 / 4500 ka 18 percent
         if let m = groups(t, "\(n)\\s*(?:%|percent|per cent|pratishat|प्रतिशत)\\s*(?:of|ka|ki|का|की)\\s*(?:₹|rs\\.?|rupees)?\\s*\(n)"),
@@ -81,6 +82,91 @@ public enum Calculator {
             if let r { return say("That's \(fmt(r)).", "जवाब है \(fmt(r))।", "Jawab hai \(fmt(r)).") }
         }
         return nil
+    }
+
+    /// Resolve unambiguous counts and percentages before any network decision.
+    static func wordProblem(_ t: String, lang: ReplyLang) -> String? {
+        let words = Text.words(t)
+        let tokens = Set(words)
+        func has(_ choices: Set<String>) -> Bool { !tokens.isDisjoint(with: choices) }
+        let quantities = allGroups(t, #"(?<![\p{L}\d])(-?\d+(?:\.\d+)?)(?![\p{L}\d])"#).compactMap { Double($0[0]) }
+        if has(["loan", "mortgage", "लोन", "ऋण"]), has(["interest", "byaaj", "byaj", "ब्याज"]),
+           has(["less", "lower", "kam", "कम"]), has(["total", "overall", "kul", "कुल"]),
+           has(["or", "ya", "या"]), !has(["fees", "fee", "emi", "monthly", "floating", "variable",
+               "prepay", "prepayment", "discount", "penalty", "not", "nahi", "नहीं", "months", "mahine", "महीने"]),
+           let term = lowerInterestTerm(t, quantities: quantities) {
+            return L.pick(lang, "For the same loan amount and fixed rate, a \(term)-year term costs less total interest with equal monthly payments.",
+                          "एक ही राशि और स्थिर दर पर, बराबर मासिक किस्तों में \(term) साल का कुल ब्याज कम है।",
+                          "Same loan amount aur fixed rate par, equal monthly payments mein \(term) saal ka total byaaj kam hai.")
+        }
+        let countQuestion = has(["many", "kitne", "kitni", "कितने", "कितनी", "number"])
+        if countQuestion, has(["year", "saal", "वर्ष", "साल"]), has(["days", "din", "दिन"]),
+           tokens.allSatisfy({ Int($0) != nil || ["year", "leap", "a", "the", "an", "in", "of", "are", "there", "does", "have", "how", "many", "number", "days",
+               "saal", "mein", "me", "kitne", "kitni", "din", "hote", "hai", "hain", "वर्ष", "साल", "लीप", "अधिवर्ष", "में", "कितने", "दिन", "होते", "हैं", "है"].contains($0) }) {
+            let calendar = Calendar(identifier: .gregorian)
+            let label: String, year: Int
+            if quantities.count == 1, let y = Int(exactly: quantities[0]), (1600...9999).contains(y) {
+                year = y
+                label = String(y)
+            } else if quantities.isEmpty, has(["leap", "लीप", "अधिवर्ष"]) {
+                // A Gregorian year divisible by 400 is always a leap year.
+                year = 2000
+                label = L.pick(lang, "A leap year", "लीप वर्ष", "Leap year")
+            } else { return nil }
+            guard let date = calendar.date(from: DateComponents(year: year, month: 1, day: 1)),
+                  let days = calendar.range(of: .day, in: .year, for: date)?.count else { return nil }
+            return L.pick(lang, "\(label) has \(days) days.", "\(label) में \(days) दिन होते हैं।", "\(label) mein \(days) din hote hain.")
+        }
+
+        if has(["discount", "discounts", "chhoot", "छूट", "off"]), has(["then", "another", "phir", "फिर", "successive", "additional", "extra"]),
+           has(["total", "effective", "combined", "net", "कुल", "kul"]), !has(["tax", "gst", "increase", "pay", "final"]) {
+            let rates = allGroups(t, #"(-?\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b|प्रतिशत|pratishat\b)"#).compactMap { Double($0[0]) }
+            guard rates.count >= 2, quantities == rates, rates.allSatisfy({ (0...100).contains($0) }) else { return nil }
+            let fraction = rates.reduce(1.0) { $0 * (1 - $1 / 100) }
+            let percent = fmt(100 * (1 - fraction))
+            return L.pick(lang, "The combined discount is \(percent)%.", "कुल छूट \(percent)% है।", "Total discount \(percent)% hai.")
+        }
+
+        // Independent choices multiply. Require distinct categories and a count
+        // for each, so two colours of the same garment are never multiplied.
+        if countQuestion, has(["outfit", "outfits", "combination", "combinations", "जोड़े"]),
+           quantities.count >= 2, !has(["except", "without", "cannot", "only", "excluding", "not"]) {
+            let groups: [Set<String>] = [
+                ["shirt", "shirts", "top", "tops", "kurta", "kurtas", "शर्ट"],
+                ["trousers", "trouser", "pant", "pants", "jeans", "skirts", "skirt", "पैंट"],
+                ["ties", "tie"], ["jackets", "jacket"], ["hats", "hat", "caps", "cap"],
+                ["belts", "belt"], ["colours", "colors"], ["sizes"], ["styles"]
+            ]
+            var seen = Set<Int>(), result = 1
+            for (a, b) in zip(words, words.dropFirst()) {
+                guard let n = Int(a), let category = groups.firstIndex(where: { $0.contains(b) }) else { continue }
+                guard n > 0, seen.insert(category).inserted else { return nil }
+                let product = result.multipliedReportingOverflow(by: n)
+                guard !product.overflow else { return nil }
+                result = product.partialValue
+            }
+            guard seen.count == quantities.count, quantities.allSatisfy({ $0 > 0 }) else { return nil }
+            return L.pick(lang, "There are \(result) combinations.", "\(result) अलग-अलग जोड़ियाँ हैं।", "\(result) alag combinations hain.")
+        }
+        return nil
+    }
+
+    /// Compare interest per unit of principal for two terms of the same fully
+    /// amortizing loan. A second principal, different rates or fees are out of scope.
+    static func lowerInterestTerm(_ text: String, quantities: [Double]) -> Int? {
+        let rates = allGroups(text, #"(-?\d+(?:\.\d+)?)\s*(?:%|percent\b|per cent\b|प्रतिशत|pratishat\b)"#)
+        let terms = allGroups(text, #"(?<![\d.])(\d{1,3})[\s-]*(?:years?|yrs?|saal|साल|वर्ष)\b"#)
+        guard rates.count == 1, let annual = Double(rates[0][0]), (0.001...100).contains(annual),
+              terms.count == 2, let a = Int(terms[0][0]), let b = Int(terms[1][0]),
+              (1...100).contains(a), (1...100).contains(b), a != b,
+              (3...4).contains(quantities.count), quantities.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
+        let rate = annual / 1200
+        func interest(_ years: Int) -> Double {
+            let n = Double(years * 12)
+            let payment = rate / -expm1(-n * log1p(rate))
+            return n * payment - 1
+        }
+        return interest(a) < interest(b) ? a : b
     }
 
     // MARK: Days and clock times (a small model gets these wrong; code doesn't)

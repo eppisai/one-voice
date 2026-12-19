@@ -19,12 +19,14 @@ struct ChatLine: Identifiable {
     var route: RouteKind
     var reason: String
     var ms: Int
+    var supportingFactIDs: [UUID]
     var firstWordMs: Int?
     var costINR: Double
 }
 
 enum InputLang: String, CaseIterable, Identifiable {
-    case auto = "EN / Hinglish"
+    case auto = "Auto"
+    case english = "English"
     case hindi = "हिंदी"
     var id: String { rawValue }
 }
@@ -44,11 +46,24 @@ final class AppModel: ObservableObject {
     @Published var lastRoute: RouteKind?
     @Published var revealed: RevealedSecret?
     private var revealHide: Task<Void, Never>?
-    private var selfTestAuthPasses = true   // a self-test step {"auth": "fail"} makes the skipped Face ID check fail
     @Published var lastGlassesFrame: UIImage?     // the last picture the glasses took, shown for the judges
     @Published var looking = false
-    var forcedOffline = false
-    var selfTestRunning = false        // mutes the spoken "let me check online" filler during automated runs          // only the self-test uses this; demos use real airplane mode
+    @Published private(set) var selfTestRunning = false
+    @Published private(set) var transcribing = false
+    @Published private var session: UUID?
+    private var responseID = UUID()
+    private var muted = false
+    private var reconnect: Task<Void, Never>?
+    private var reconnectDue = false
+    @Published private(set) var queuedText: [String] = []
+    @Published private var sendingText = false
+    var canType: Bool { canStart || sendingText }
+    private var activeOutput: String?
+    private var timer = ConversationTiming(now: 0)
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    var conversationActive: Bool { session != nil }
+    var canStart: Bool { ready && !selfTestRunning && !listening && !transcribing && !thinking && !looking && !conversationActive && !sendingText }
+    private var output: String? { AVAudioSession.sharedInstance().currentRoute.outputs.first?.uid }
 
     let speech = SpeechInput()
     let speaker = Speaker()
@@ -56,19 +71,21 @@ final class AppModel: ObservableObject {
     let vault = KeychainVault()
     let engine = LlamaEngine()
     let glasses = Glasses()
-    let wake = WakeWord()                   // "Hey One Voice", optional, off by default (Wake.swift)
+    let wake = WakeWord()                   // "Hey One Voice", remembers the menu toggle (Wake.swift)
     let pocket = PocketMode()               // screen off when covered, app stays in front (Wake.swift)
     private var glassesWatch: AnyCancellable?
     private var watches = Set<AnyCancellable>()
-    private var handsFree = false           // listening started by a glasses tap (no button held)
-    private var heardAt = Date()
+    private var handsFree = false
     private var heardText = ""
     private var silenceTask: Task<Void, Never>?
+    private var transcriptionTask: Task<Void, Never>?
+    private let transcriptionDeadline = TranscriptionDeadline()
+    private var transcriptionStage = ""
     var whisper: AnyObject?            // set when the Whisper model is present (Hindi)
     var dictation: AnyObject?          // Apple's on-device Hindi dictation (iOS 26), once its model is installed
     var assistant: Assistant!
     var policy: Policy
-    private var pressStart = Date()
+    private var pressStart: TimeInterval = 0
     private var replyStart = Date()
     private var firstWordAt: Date?
 
@@ -82,34 +99,71 @@ final class AppModel: ObservableObject {
         let cloud = GeminiSerperCloud(geminiKey: gemini, serperKey: serper, policy: policy)
         assistant = Assistant(policy: policy, llm: engine, cloud: cloud, vault: vault, memory: MemoryStore(url: memURL),
                               isOnline: { [weak net] in net?.online ?? false })
-        assistant.isOnline = { [weak self] in guard let self else { return false }; return !self.forcedOffline && self.net.online }
         assistant.headsetConnected = { AudioRoute.headset }
         assistant.authenticate = { [weak self] reason in await self?.verifyOwner(reason) ?? false }
         assistant.onEvent = { [weak self] e in DispatchQueue.main.async { self?.log(e) } }
         assistant.onCloudStart = { [weak self] lang in
-            DispatchQueue.main.async { if self?.selfTestRunning == false { self?.speaker.say(L.checking(lang)) } }
+            DispatchQueue.main.async { if let self, self.thinking && !self.selfTestRunning && !self.muted { self.speaker.say(L.checking(lang)) } }
         }
         online = net.online
         net.onChange = { [weak self] ok in
             guard let self else { return }
             self.online = ok
             self.log(["event": "network", "online": ok])
-            // Back online: answer the live question that was asked while offline, out loud, in the same voice.
-            if ok { Task { @MainActor in
-                var waited = 0
-                while (self.thinking || self.listening || self.speaker.isBusy) && waited < 60 { try? await Task.sleep(nanoseconds: 300_000_000); waited += 1 }
-                if let r = await self.assistant.networkCameBack() { self.speaker.say(r.text); self.record(r) }
-            } }
+            self.reconnect?.cancel()
+            self.reconnectDue = ok && (self.assistant.pendingLive != nil || self.thinking)
+            if self.reconnectDue {
+                self.reconnect = Task { @MainActor [weak self] in
+                    while !Task.isCancelled, let self, self.online, self.reconnectDue {
+                        if self.canStart, !self.speaker.isBusy, UIApplication.shared.applicationState == .active {
+                            if !self.assistant.awaitingConfirmation {
+                                await self.answerPendingQuestion()
+                                return
+                            }
+                        }
+                        try? await Task.sleep(nanoseconds: 300_000_000)
+                    }
+                }
+            }
         }
         speaker.onStartSpeaking = { [weak self] in
             DispatchQueue.main.async { if self?.firstWordAt == nil { self?.firstWordAt = Date() } }
         }
         speaker.onLog = { [weak self] rec in DispatchQueue.main.async { self?.log(rec) } }   // voice used + time to first audio, per utterance
         speech.onPartial = { [weak self] t in DispatchQueue.main.async { self?.partialChanged(t) } }
+        speech.onActivity = { [weak self] in
+            guard let self, self.listening, self.heardText.isEmpty, self.now - self.pressStart > 0.45 else { return }
+            self.timer.heardSpeech(now: self.now)
+        }
         speech.onRouteChangeWhileRecording = { [weak self] in
-            DispatchQueue.main.async { self?.log(["event": "audio_route_changed_while_recording"]); self?.releaseMic() }
+            guard let self else { return }
+            self.log(["event": "audio_route_changed_while_recording"])
+            self.cancelCapture("Audio changed. Tap to try again.")
+        }
+        let center = NotificationCenter.default
+        center.publisher(for: AVAudioSession.routeChangeNotification).receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, self.conversationActive, self.activeOutput != self.output else { return }
+            self.endConversation("Audio output changed. Conversation ended.")
+        }.store(in: &watches)
+        center.publisher(for: UIApplication.willResignActiveNotification).sink { [weak self] _ in
+            self?.hideSecret()
+        }.store(in: &watches)
+        for event in [UIApplication.didEnterBackgroundNotification, AVAudioSession.interruptionNotification] {
+            center.publisher(for: event).receive(on: DispatchQueue.main).sink { [weak self] _ in
+                guard let self else { return }
+                if event == AVAudioSession.interruptionNotification { self.reactivateAudio = true }
+                self.queuedText.removeAll()
+                self.reconnect?.cancel()
+                self.reconnectDue = false
+                self.cancelCapture("Listening stopped.")
+            }.store(in: &watches)
         }
         glassesWatch = glasses.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        glasses.$connected.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] connected in
+            guard let self, connected, !self.conversationActive, !self.listening, !self.transcribing,
+                  !self.speaker.isBusy, !self.thinking else { return }
+            if AudioRoute.preferGlasses() { self.wake.pause("glasses audio") }
+        }.store(in: &watches)
         glasses.onLog = { [weak self] o in self?.log(o) }
         glasses.onTalkTap = { [weak self] in self?.glassesTalkTap() }
         glasses.onCaptureButton = { [weak self] in self?.lookThroughGlasses() }
@@ -134,7 +188,6 @@ final class AppModel: ObservableObject {
     }
 
     func start() async {
-        for f in ["probe.jsonl", "llama.log"] { try? FileManager.default.removeItem(at: AppModel.docs.appendingPathComponent(f)) }
         AudioRoute.configure()
         glasses.start()                    // connects in the background; the phone works without it
         _ = await SpeechInput.requestPermissions()
@@ -145,19 +198,22 @@ final class AppModel: ObservableObject {
         do {
             try await Task.detached { try eng.load(path: path, gpu: true) }.value
             _ = try? await engine.complete(prompt: "<|turn>user\nhi<turn|>\n<|turn>model\n", maxTokens: 1, onToken: nil)
-            ready = true
             let secs = Date().timeIntervalSince(t0)
             status = String(format: "Ready · Gemma 4 E2B on this phone · %.1fs · voice %@", secs, speaker.voiceName)
             log(["event": "model_loaded", "secs": secs, "english_on_device": speech.onDeviceEnglish, "voice": speaker.voiceName,
                  "route": AudioRoute.describe, "glasses": glasses.summary])
         } catch {
             status = "Model failed: \(error.localizedDescription)"
+            return
         }
         log(["event": "ocr_languages", "languages": OCR.supportedLanguages])
         await prepareDictation()
         if dictation == nil { await loadWhisperIfPresent() }   // Whisper only if Apple's Hindi dictation is unavailable
         log(["event": "selftest_check", "exists": FileManager.default.fileExists(atPath: AppModel.docs.appendingPathComponent("autotest.json").path)])
+        let readyStatus = status
         await runSelfTestIfRequested()
+        status = readyStatus
+        ready = true
     }
 
     /// If Documents/autotest.json exists (copied from the Mac), run it and log every result.
@@ -171,33 +227,39 @@ final class AppModel: ObservableObject {
         do { parsed = try JSONSerialization.jsonObject(with: data) } catch { log(["event": "selftest_error", "step": "parse", "error": "\(error)"]); return }
         guard let obj = parsed as? [String: Any] else { log(["event": "selftest_error", "step": "shape"]); return }
         try? FileManager.default.removeItem(at: url)
+        let verification = obj["verification"] as? Bool == true
         let suites = (obj["suites"] as? [[String: Any]]) ?? [obj]
         log(["event": "selftest_start", "suites": suites.count])
         selfTestRunning = true
         defer { selfTestRunning = false }
         var board = [[String: Any]]()
         for suite in suites {
-            clearAll()
-            forcedOffline = false
             let name = suite["name"] as? String ?? ""
-            let savedPolicy = assistant.policy
-            if let over = suite["policy"] as? [String: Any] { assistant.policy = savedPolicy.merged(with: over) }
-            defer { assistant.policy = savedPolicy }
+            status = "Running checks · " + name + " · microphone paused"
+            let configuration = assistant.policy.merged(with: suite["policy"] as? [String: Any] ?? [:])
+            let service: CloudService? = verification ? TestOnlyCloud() : assistant.cloud
+            let test = SelfTestSession(policy: configuration, llm: engine, cloud: service,
+                                       online: { [weak net] in verification || net?.online == true })
+            test.assistant.headsetConnected = { AudioRoute.headset }
+            test.assistant.onEvent = { [weak self] event in
+                DispatchQueue.main.async {
+                    self?.log(event.merging(["scope": "selftest", "suite": name]) { _, tag in tag })
+                }
+            }
             let privateValues = (suite["privateValues"] as? [String] ?? []).map { $0.lowercased() }
             var pass = 0, fail = 0
             var fails = [String]()
             var sev: [String: [Int]] = ["blocker": [0, 0], "major": [0, 0], "minor": [0, 0]]
-            selfTestAuthPasses = true
             for step in suite["steps"] as? [[String: Any]] ?? [] {
-                if let a = step["auth"] as? String { selfTestAuthPasses = (a != "fail"); continue }
+                if let a = step["auth"] as? String { test.controls.authPasses = (a != "fail"); continue }
                 let expected = ReplyExpectation(routes: step["expectRoute"] as? [String],
                                                 required: step["mustContain"] as? [String],
                                                 forbidden: step["mustNotContain"] as? [String])
                 let t0 = Date()
                 let r: Reply?
                 if let n = step["network"] as? String {
-                    forcedOffline = (n == "off")
-                    r = n == "on" ? await assistant.networkCameBack() : nil
+                    test.controls.offline = (n == "off")
+                    r = n == "on" ? await test.assistant.networkCameBack() : nil
                     if let back = r {
                         log(["event": "selftest_auto", "suite": name, "route": back.route.rawValue, "reply": back.display])
                     }
@@ -217,27 +279,33 @@ final class AppModel: ObservableObject {
                          "hi": hiText, "hi_ms": hiMs, "picked": pick.text, "picked_hindi": pick.hindi, "reason": pick.reason])
                     // "handle": true also sends the picked transcript through the assistant (vault, routing), like a live turn.
                     guard step["handle"] as? Bool == true else { continue }
-                    let before = assistant.vault.labels.count
-                    let handled = await assistant.handle(pick.text, langHint: pick.hindi ? .hi : nil)
-                    r = handled
-                    log(["event": "asr_handled", "suite": name, "id": step["id"] as? String ?? "", "route": handled.route.rawValue,
-                         "vault_added": assistant.vault.labels.count - before, "user": handled.userDisplay, "reply": handled.display])
+                    let before = test.assistant.vault.labels.count
+                    if pick.needsRetry || VoiceCredentialGuard.needsClarification(selected: pick.text, en: en.text, hi: hiText, vault: test.assistant.vault) {
+                        test.assistant.cancelConfirmations()
+                        log(["event": "voice_secret_retry", "scope": "selftest", "suite": name, "id": step["id"] as? String ?? ""])
+                        r = nil
+                    } else {
+                        let handled = await test.assistant.handle(pick.text, langHint: pick.hindi ? .hi : nil, voiceInput: true)
+                        r = handled
+                        log(["event": "asr_handled", "suite": name, "id": step["id"] as? String ?? "", "route": handled.route.rawValue,
+                             "vault_added": test.assistant.vault.labels.count - before, "user": handled.userDisplay, "reply": handled.display])
+                    }
                 } else if let img = step["image"] as? String {
                     let image = UIImage(contentsOfFile: AppModel.docs.appendingPathComponent(img).path) ?? UIImage()
                     let ocr = await OCR.read(image)
                     log(["event": "ocr_test", "suite": name, "id": step["id"] as? String ?? "", "ocr": ocr])
-                    r = await assistant.handleCamera(ocrText: ocr)
+                    r = await test.assistant.handleCamera(ocrText: ocr)
                 }
-                else if let c = step["camera"] as? String { r = await assistant.handleCamera(ocrText: c) }
+                else if let c = step["camera"] as? String { r = await test.assistant.handleCamera(ocrText: c) }
                 else if let wav = step["wav"] as? String {
                     var heard = ""
                     if #available(iOS 26.0, *), let d = dictation as? HindiDictation, let buf = HindiDictation.readFile(AppModel.docs.appendingPathComponent(wav)) {
                         heard = (try? await d.transcribe([buf])) ?? ""
                     }
                     if heard.isEmpty { heard = await whisperTranscribeFile(wav) ?? "" }
-                    r = await assistant.handle(heard, langHint: Text.hasDevanagari(heard) ? .hi : nil)
+                    r = await test.assistant.handle(heard, langHint: Text.hasDevanagari(heard) ? .hi : nil)
                 }
-                else { r = await assistant.handle(step["say"] as? String ?? "") }
+                else { r = await test.assistant.handle(step["say"] as? String ?? "") }
                 let ms = Int(Date().timeIntervalSince(t0) * 1000)
                 let why = expected.failures(for: r, includeTestValues: false)
                 let ok = why.isEmpty
@@ -245,37 +313,104 @@ final class AppModel: ObservableObject {
                 sev[s]![1] += 1
                 if ok { pass += 1; sev[s]![0] += 1 } else { fail += 1; fails.append("\(step["id"] as? String ?? "?") [\(s)] \(why.joined(separator: ", "))") }
                 log(["event": "selftest_turn", "suite": name, "id": step["id"] as? String ?? "", "route": r?.route.rawValue ?? "none", "ms": ms,
-                     "ok": ok, "cost_inr": r?.costINR ?? 0, "user": r?.userDisplay ?? "", "reply": r?.display ?? ""])
+                     "ok": ok, "reason": r?.reason ?? "", "simulated_cloud": verification, "cost_inr": r?.costINR ?? 0, "user": r?.userDisplay ?? "", "reply": r?.display ?? ""])
             }
-            let leaks = assistant.cloudLog.filter { e in privateValues.contains { e.body.lowercased().contains($0) } }.count
-            let summary: [String: Any] = ["suite": name, "pass": pass, "fail": fail, "leaks": leaks, "cost_inr": assistant.totalCostINR,
-                                          "cloud_calls": assistant.cloudLog.count, "fails": fails, "severity": sev]
+            let leaks = test.assistant.cloudLog.filter { e in privateValues.contains { e.body.lowercased().contains($0) } }.count
+            var summary: [String: Any] = ["suite": name, "simulated_cloud": verification, "pass": pass, "fail": fail, "leaks": leaks, "cost_inr": test.assistant.totalCostINR,
+                                          "cloud_calls": test.assistant.cloudLog.count, "fails": fails, "severity": sev]
+            if verification {
+                let bodies = test.assistant.cloudLog.map(\.body)
+                let expected = suite["expectedQueries"] as? [String] ?? []
+                summary["payloads_match"] = bodies == expected
+            }
             board.append(summary)
             log(["event": "selftest_suite"].merging(summary) { a, _ in a })
         }
-        forcedOffline = false
         if let d = try? JSONSerialization.data(withJSONObject: board, options: [.prettyPrinted]) {
-            try? d.write(to: AppModel.docs.appendingPathComponent("phone-scoreboard.json"))
+            try? d.write(to: AppModel.docs.appendingPathComponent(verification ? "phone-verification.json" : "phone-scoreboard.json"))
         }
         log(["event": "selftest_done", "suites": board.count])
-        // Test PINs, passwords and facts must never stay behind for the real user ("perfect" from a test clip
-        // once blocked "find me the perfect bus" as a saved secret).
-        clearAll()
     }
 
     // MARK: Talking
 
-    func pressMic() {
-        guard ready, !listening else { return }
+    func startConversation() {
+        guard canStart, UIApplication.shared.applicationState == .active else { return }
+        session = UUID()
+        activeOutput = output
+        log(["event": "conversation_start"])
+        listenHandsFree()
+    }
+
+    func endConversation(_ message: String = "Conversation ended. Your chat is still here.") {
+        guard conversationActive else { return }
+        session = nil
+        reconnect?.cancel()
+        reconnectDue = false
+        muted = true
+        responseID = UUID()
         speaker.stop()
+        assistant.cancelPendingActions()
+        cancelCapture(message)
+        log(["event": "conversation_end"])
+    }
+
+    func cancelTranscription() {
+        guard transcribing else { return }
+        cancelCapture("Transcription cancelled. Ready to try again.")
+    }
+
+    private func cancelCapture(_ message: String) {
+        if conversationActive { endConversation(message); return }
+        silenceTask?.cancel()
+        silenceTask = nil
+        captureID = UUID()
+        transcriptionDeadline.cancel()
+        transcriptionTask?.cancel()
+        transcriptionTask = nil
+        if transcribing {
+            log(["event": "asr_cancel", "stage": transcriptionStage])
+            assistant.cancelPendingActions()
+        }
+        if listening || transcribing { speech.discard() }
+        transcribing = false
+        listening = false
+        handsFree = false
+        heardText = ""
+        partial = ""
+        if !selfTestRunning && ready { status = message }
+    }
+
+    func pressMic() {
+        guard canStart else { return }
+        openMic()
+    }
+
+    private var captureID = UUID()
+    private var reactivateAudio = false
+
+    private func openMic() {
+        guard UIApplication.shared.applicationState == .active else { endConversation(); return }
+        speaker.stop()
+        if reactivateAudio {
+            AudioRoute.configure()
+            reactivateAudio = false
+            if conversationActive { activeOutput = output }
+        }
         wake.pause("talk")                  // one mic at a time: the wake listener lets go first
         partial = ""
-        pressStart = Date()
+        captureID = UUID()
+        pressStart = now
+        timer = ConversationTiming(now: now)
+        heardText = ""
         do {
-            try speech.start(useApple: inputLang == .auto)
+            try speech.start(useApple: inputLang != .hindi)
             listening = true
+            log(["event": "mic_open", "language": inputLang.rawValue,
+                 "input": AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue ?? "none"])
             Chime.start()
         } catch {
+            endConversation()
             status = "Mic error: \(error.localizedDescription)"
         }
     }
@@ -284,152 +419,353 @@ final class AppModel: ObservableObject {
         guard listening else { return }
         listening = false
         Chime.stop()
+        let current = session
+        let capture = captureID
+        transcribing = true
+        status = "Transcribing…"
         let fromGlasses = handsFree
         handsFree = false
         silenceTask?.cancel()
         silenceTask = nil
-        Task {
-            let (appleText, samples) = await speech.stop()
+        let began = now
+        transcriptionStage = "stop"
+        log(["event": "asr_start", "recording_ms": Int((now - pressStart) * 1000)])
+        transcriptionDeadline.start(capture) { [weak self] in
+            guard let self, self.captureID == capture, self.transcribing else { return }
+            self.log(["event": "asr_timeout", "stage": self.transcriptionStage,
+                      "ms": Int((self.now - began) * 1000)])
+            self.cancelCapture("Speech recognition timed out. Please try again or type.")
+        }
+        transcriptionTask = Task {
+            guard capture == captureID, !Task.isCancelled else { return }
+            let (appleText, samples) = await speech.stop(needsSamples: whisper != nil)
+            guard capture == captureID, current == session, !Task.isCancelled else { return }
+            let buffers = speech.lastBuffers
+            log(["event": "asr_stop_done", "ms": Int((now - began) * 1000),
+                 "frames": buffers.reduce(0) { $0 + Int($1.frameLength) }, "english_chars": appleText.count])
             var text = appleText
+            var hiText = ""
             var hint: ReplyLang? = nil
-            if inputLang == .hindi || appleText.isEmpty {
-                if let w = await transcribeHindiBuffers(speech.lastBuffers, samples: samples) { text = w; hint = Text.hasDevanagari(w) ? .hi : nil }
+            var retryLanguage = false
+            if buffers.isEmpty || (inputLang == .english && appleText.isEmpty) {
+                retryLanguage = true
+            } else if inputLang == .hindi || (appleText.isEmpty && dictation == nil) {
+                transcriptionStage = "hindi"
+                log(["event": "asr_hindi_start"])
+                if let w = await transcribeHindiBuffers(buffers, samples: samples) { text = w; hiText = w; hint = Text.hasDevanagari(w) ? .hi : nil }
             } else if #available(iOS 26.0, *), let d = dictation as? HindiDictation {
+                transcriptionStage = "hindi"
+                log(["event": "asr_hindi_start"])
                 let t0 = Date()
-                let hiText = (try? await d.transcribe(speech.lastBuffers)) ?? ""
+                hiText = (try? await d.transcribe(buffers)) ?? ""
+                guard capture == captureID, current == session, !Task.isCancelled else { return }
                 let pick = ASRChooser.pick(en: appleText, enConfidence: speech.lastConfidence, hi: hiText)
                 log(["event": "asr_pick", "hindi": pick.hindi, "reason": pick.reason, "dictation_ms": Int(Date().timeIntervalSince(t0) * 1000),
                      "en_conf": speech.lastConfidence ?? -1])
-                text = pick.text
-                hint = pick.hindi ? .hi : nil
+                // Keep both hypotheses for the credential veto even in English mode.
+                retryLanguage = pick.needsRetry
+                if inputLang == .english {
+                    text = appleText
+                    hint = .en
+                } else {
+                    text = pick.text
+                    hint = pick.hindi ? .hi : nil
+                }
             }
+            guard capture == captureID, current == session, !Task.isCancelled,
+                  transcriptionDeadline.finish(capture) else { return }
+            transcriptionTask = nil
+            log(["event": "asr_done", "ms": Int((now - began) * 1000)])
             partial = ""
-            guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {
-                status = fromGlasses ? "Didn't catch that. Double-tap the glasses and speak." : "Didn't catch that. Hold the button while you speak."
+            heardText = ""
+            transcribing = false
+            if inputLang == .english { hint = .en }
+            if retryLanguage {
+                assistant.cancelConfirmations()
+                status = "I didn’t catch that clearly. Please repeat the question or type it."
+                log(["event": "asr_retry"])
+                speaker.say(status)
+            } else if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                endConversation()
+                status = fromGlasses ? "Didn't catch that. Tap to try again." : "Didn't catch that. Hold the button while you speak."
                 return
             }
-            await ask(text, hint: hint)
+            if !retryLanguage {
+                if current != nil, ConversationTiming.isStop(text) { endConversation(); return }
+                await respondToVoice(text, hint: hint, en: appleText, hi: hiText)
+            }
+            guard let current, session == current else { return }
+            if revealed != nil { endConversation(); return }
+            status = "Conversation on · wait for the listening tone"
+            while session == current {
+                speaker.recoverDroppedUtterance()
+                if timer.readyToListen(now: now, speaking: speaker.isBusy) {
+                    if reconnectDue, online, !assistant.awaitingConfirmation {
+                        await answerPendingQuestion()
+                        timer = ConversationTiming(now: now)
+                        continue
+                    }
+                    listenHandsFree()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
         }
     }
 
-    func ask(_ text: String, hint: ReplyLang? = nil) async {
+    /// A reconnect can speak only between turns, through the same output.
+    private func answerPendingQuestion() async {
+        reconnectDue = false
+        guard assistant.pendingLive != nil, online, UIApplication.shared.applicationState == .active else { return }
+        let route = output
+        beginReply()
+        let id = responseID
+        defer { thinking = false; syncCloudLog() }
+        guard let answer = await assistant.networkCameBack() else { return }
+        guard !Task.isCancelled, responseID == id, route == output, UIApplication.shared.applicationState == .active else {
+            assistant.cancelPendingActions()
+            return
+        }
+        speaker.say(answer.text)
+        record(answer)
+    }
+
+    /// Keep follow-ups in order even if the previous typed turn is generating.
+    /// A queued "yes" can never pre-authorize an action the user hasn't seen.
+    func sendTyped(_ text: String) {
+        guard canType, !text.isEmpty else { return }
+        queuedText.append(text)
+        guard !sendingText else { return }
+        sendingText = true
+        speaker.stop()
+        wake.pause("typing")
+        Task {
+            defer { sendingText = false }
+            var first = true
+            while !queuedText.isEmpty {
+                let next = queuedText.removeFirst()
+                if !first { assistant.cancelConfirmations() }
+                await respond(next, hint: nil)
+                first = false
+            }
+        }
+    }
+
+    private func beginReply() {
         thinking = true
+        muted = false
+        responseID = UUID()
         replyStart = Date()
         firstWordAt = nil
-        var streamed = false
-        let r = await assistant.handle(text, langHint: hint) { [weak self] tok in
-            streamed = true
-            DispatchQueue.main.async { self?.speaker.feed(tok) }
+    }
+
+    func ask(_ text: String, hint: ReplyLang? = nil, wakeTranscript: String = "") async {
+        guard canStart else { return }
+        speaker.stop()
+        await respondToVoice(text, hint: inputLang == .english ? .en : hint, en: wakeTranscript)
+    }
+
+    private func respondToVoice(_ text: String, hint: ReplyLang?, en: String = "", hi: String = "") async {
+        if let reason = VoiceCredentialGuard.retryReason(selected: text, en: en, hi: hi, vault: vault) {
+            assistant.cancelConfirmations()
+            let lang = hint ?? Text.detectLang(text)
+            switch reason {
+            case .replacement:
+                status = L.pick(lang, "I can’t replace a saved secret by voice. Type the update on the phone.",
+                    "आवाज़ से सेव किया हुआ गुप्त कोड नहीं बदल सकती। फ़ोन पर टाइप करें।",
+                    "Saved secret voice se change nahi hoga. Phone par type karein.")
+            case .disagreement:
+                status = L.pick(lang, "The two readings disagree. Nothing was saved. Please type it on the phone.",
+                    "दोनों बार अलग सुनाई दिया। कुछ सेव नहीं हुआ। फ़ोन पर टाइप करें।",
+                    "Dono readings alag hain. Kuch save nahi hua. Phone par type karein.")
+            case .unclear:
+                status = L.pick(lang, "I couldn’t verify the whole phrase. Nothing was saved. Say it slowly or type it.",
+                    "पूरी बात साफ़ नहीं सुनी। कुछ सेव नहीं हुआ। धीरे बोलें या टाइप करें।",
+                    "Poori baat clear nahi thi. Kuch save nahi hua. Dheere boliye ya type karein.")
+            }
+            log(["event": "voice_secret_retry", "reason": reason.rawValue])
+            speaker.say(status)
+            return
         }
+        if VoiceCameraCommand.matches(text) {
+            assistant.cancelConfirmations()
+            guard VoiceCameraCommand.matches(text, en: en, hi: hi) else {
+                status = "I heard conflicting instructions. The camera stayed off."
+                speaker.say(status)
+                return
+            }
+            let lang = hint ?? Text.detectLang(text)
+            log(["event": "voice_capture", "glasses": glasses.connected])
+            guard glasses.connected else {
+                status = L.pick(lang, "The glasses aren't connected. Tap Look to use the phone camera.",
+                                "चश्मा जुड़ा नहीं है। फ़ोन कैमरे के लिए Look दबाइए।",
+                                "Glasses connected nahi hain. Phone camera ke liye Look dabaiye.")
+                speaker.say(status)
+                return
+            }
+            beginReply()
+            await captureFrame(lang: lang)
+            return
+        }
+        await respond(text, hint: hint, voiceInput: true)
+    }
+
+    private func respond(_ text: String, hint: ReplyLang?, voiceInput: Bool = false) async {
+        beginReply()
+        status = "Thinking…"
+        defer { thinking = false }
+        let id = responseID
+        var streamed = false
+        let r = await assistant.handle(text, langHint: hint, voiceInput: voiceInput) { [weak self] tok in
+            streamed = true
+            DispatchQueue.main.async {
+                if let self, self.responseID == id { self.speaker.feed(tok) }
+            }
+        }
+        guard id == responseID else { assistant.cancelPendingActions(); syncCloudLog(); return }
         if streamed && r.spokeEarly { speaker.flush() } else { speaker.say(r.text) }
         record(r)
-        thinking = false
+        status = "Ready for your next question"
     }
-
-    // MARK: Glasses
 
     private func partialChanged(_ t: String) {
-        partial = t
-        if t != heardText, !t.trimmingCharacters(in: .whitespaces).isEmpty { heardText = t; heardAt = Date() }
+        guard listening else { return }
+        partial = t.isEmpty ? "" : "Hearing speech…"
+        if t != heardText, !t.trimmingCharacters(in: .whitespaces).isEmpty {
+            heardText = t
+            timer.heardSpeech(now: now)
+        }
     }
 
-    /// Touchpad double-tap: the first starts listening, the next one stops. While listening this way,
-    /// 1.6 s of silence after speech also stops it (English/Hinglish, where live text shows speech).
+    /// A glasses tap remains one-shot unless the user has explicitly started a conversation.
     func glassesTalkTap() {
-        if listening { log(["event": "glasses_talk_stop", "by": "tap"]); releaseMic(); return }
-        guard ready else { status = "Still loading the model…"; return }
-        pressMic()
+        if conversationActive { endConversation(); return }
+        if listening { releaseMic(); return }
+        guard canStart else { return }
+        listenHandsFree()
+    }
+
+    private func listenHandsFree() {
+        openMic()
         guard listening else { return }
         handsFree = true
-        heardText = ""
-        heardAt = Date()
-        status = "Listening through the glasses… tap again to stop"
-        log(["event": "glasses_talk_start", "audio": AudioRoute.describe])
+        status = conversationActive ? "Listening · say “stop listening” or tap End" : "Listening through the glasses… tap again to stop"
+        log(["event": conversationActive ? "conversation_listen" : "glasses_talk_start", "audio": AudioRoute.describe])
         silenceTask?.cancel()
         silenceTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 200_000_000)
-                guard let self, self.listening, self.handsFree else { return }
-                let quiet = Date().timeIntervalSince(self.heardAt)
-                let total = Date().timeIntervalSince(self.pressStart)
-                let liveText = self.inputLang == .auto
-                let reason: String?
-                if liveText, !self.heardText.isEmpty, quiet > 1.6 { reason = "silence" }
-                else if liveText, self.heardText.isEmpty, total > 7 { reason = "nothing heard" }
-                else if total > 15 { reason = "max length" }
-                else { reason = nil }
-                if let reason {
-                    self.log(["event": "glasses_talk_stop", "by": reason, "secs": total])
+                try? await Task.sleep(nanoseconds: 150_000_000)
+                guard !Task.isCancelled, let self, self.listening, self.handsFree else { return }
+                switch self.timer.recording(now: self.now) {
+                case .listen: continue
+                case .end:
+                    self.cancelCapture("No speech heard. Listening stopped.")
+                case .submit:
                     self.releaseMic()
-                    return
                 }
+                return
             }
         }
     }
 
-    /// Capture button (or the Look button while the glasses are connected): read what the glasses see.
+    /// A button starts a fresh turn. A voice request already owns the conversation turn.
     func lookThroughGlasses() {
-        guard ready else { status = "Still loading the model…"; return }
-        guard !looking, !thinking else { return }
-        if listening { releaseMic() }
+        guard canStart else { return }
+        assistant.cancelConfirmations()
         speaker.stop()
+        beginReply()
+        Task { await captureFrame(lang: inputLang == .hindi ? .hi : .en) }
+    }
+
+    private func captureFrame(lang: ReplyLang) async {
+        let id = responseID
+        defer { looking = false; thinking = false }
+        wake.pause("camera")
         looking = true
         status = "Looking through the glasses…"
-        Task {
-            let img = await glasses.grabFrame()
-            looking = false
-            guard let img else {
-                status = "Couldn't get a picture from the glasses (\(glasses.cameraState)). Try the phone camera."
-                speaker.say("I couldn't see through the glasses. Please try the phone camera.")
-                return
-            }
-            lastGlassesFrame = img
-            look(img, source: "glasses")
+        let frame = await glasses.grabFrame()
+        guard id == responseID, UIApplication.shared.applicationState == .active else { return }
+        guard let frame else {
+            status = "I couldn't get a picture from the glasses. Try the phone camera."
+            speaker.say(status)
+            return
         }
+        lastGlassesFrame = frame
+        await readFrame(frame, source: "glasses", lang: lang, id: id)
     }
 
     func look(_ image: UIImage, source: String = "phone") {
+        guard canStart else { return }
+        speaker.stop()
+        wake.pause("camera")
+        assistant.cancelConfirmations()
+        beginReply()
+        let id = responseID
         Task {
-            thinking = true
-            replyStart = Date()
-            firstWordAt = nil
-            let text = await OCR.read(image)
-            log(["event": "look", "source": source, "ocr_chars": text.count,
-                 "w": Int(image.size.width), "h": Int(image.size.height),
-                 "ocr_ms": Int(Date().timeIntervalSince(replyStart) * 1000)])
-            let lang: ReplyLang = inputLang == .hindi ? .hi : .en
-            let r = await assistant.handleCamera(ocrText: text, lang: lang)
-            speaker.say(r.text)
-            record(r)
-            thinking = false
+            defer { thinking = false }
+            await readFrame(image, source: source, lang: inputLang == .hindi ? .hi : .en, id: id)
         }
+    }
+
+    private func readFrame(_ image: UIImage, source: String, lang: ReplyLang, id: UUID) async {
+        status = "Analyzing photo on device…"
+        let visionStart = now
+        let cues = await SceneVision.analyze(image)
+        async let appearance = SceneVision.appearance(image)
+        guard id == responseID else { return }
+        let sceneMS = Int((now - visionStart) * 1000)
+        let text = await OCR.read(image)
+        let tones = await appearance
+        guard id == responseID else { return }
+        let scene = PhotoScene(faces: cues.faces, largestFace: cues.largestFace,
+                               labels: cues.labels, light: tones.light, color: tones.color)
+        log(["event": "look", "source": source, "ocr_chars": text.count,
+             "w": Int(image.size.width), "h": Int(image.size.height),
+             "scene_ms": sceneMS, "ocr_ms": Int((now - visionStart) * 1000) - sceneMS])
+        let r = await assistant.handleCamera(ocrText: text, lang: lang, scene: scene)
+        guard id == responseID, UIApplication.shared.applicationState == .active else { return }
+        speaker.say(r.text)
+        record(r)
+        status = "Ready for your next question"
+    }
+
+    private func syncCloudLog() {
+        totalCost = assistant.totalCostINR
+        cloudLog = assistant.cloudLog
     }
 
     func record(_ r: Reply) {
         let ms = Int(Date().timeIntervalSince(replyStart) * 1000)
         if let s = r.reveal { showSecret(s.label, s.value) }
-        lines.append(ChatLine(user: r.userDisplay, reply: r.display, route: r.route, reason: r.reason, ms: ms, firstWordMs: nil, costINR: r.costINR))
+        lines.append(ChatLine(user: r.userDisplay, reply: r.display, route: r.route, reason: r.reason, ms: ms, supportingFactIDs: r.supportingFactIDs, firstWordMs: nil, costINR: r.costINR))
         lastRoute = r.route
-        totalCost = assistant.totalCostINR
-        cloudLog = assistant.cloudLog
+        syncCloudLog()
         let lineID = lines.last?.id
+        let start = replyStart
+        let id = responseID
         // First-word time is known once speech starts; fill it in shortly after.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self, let id = lineID, let i = self.lines.firstIndex(where: { $0.id == id }), let fw = self.firstWordAt else { return }
-            self.lines[i].firstWordMs = Int(fw.timeIntervalSince(self.replyStart) * 1000)
+            guard let self else { return }
+            let first = id == self.responseID ? self.firstWordAt.map { Int($0.timeIntervalSince(start) * 1000) } : nil
+            if let i = self.lines.firstIndex(where: { $0.id == lineID }) { self.lines[i].firstWordMs = first }
             self.log(["event": "turn", "route": r.route.rawValue, "reason": r.reason, "lang": r.lang.rawValue, "ms": ms,
-                      "first_word_ms": self.lines[i].firstWordMs ?? -1, "cost_inr": r.costINR, "online": self.online,
-                      "user": r.userDisplay, "reply": r.display, "audio": AudioRoute.describe])
+                      "first_word_ms": first ?? -1, "cost_inr": r.costINR, "online": self.online,
+                      "user": r.route == .camera ? "[photo]" : r.userDisplay, "reply": r.route == .camera ? "[local analysis]" : r.display, "audio": AudioRoute.describe])
         }
     }
 
     func resetChat() {
+        guard canStart else { return }
+        reconnect?.cancel()
+        speaker.stop()
+        hideSecret()
         assistant.resetConversation()
         lines = []; totalCost = 0; cloudLog = []; lastRoute = nil
         log(["event": "reset_chat"])
     }
 
     func clearAll() {
+        guard canStart else { return }
         resetChat()
         assistant.memory.clear()
         vault.clear()
@@ -457,11 +793,12 @@ final class AppModel: ObservableObject {
     func transcribeHindiBuffers(_ buffers: [AVAudioPCMBuffer], samples: [Float]) async -> String? {
         if #available(iOS 26.0, *), let d = dictation as? HindiDictation, !buffers.isEmpty {
             let t0 = Date()
-            if let text = try? await d.transcribe(buffers), !text.isEmpty {
+            if let text = try? await d.transcribe(buffers), !Task.isCancelled, !text.isEmpty {
                 log(["event": "dictation_heard", "ms": Int(Date().timeIntervalSince(t0) * 1000)])
                 return text
             }
         }
+        guard !Task.isCancelled else { return nil }
         return await transcribeHindi(samples)
     }
 
@@ -477,12 +814,8 @@ final class AppModel: ObservableObject {
 
     // MARK: Secrets on screen (R1)
 
-    /// Face ID (or the passcode) before a secret is shown or memory is wiped. Skipped, and logged as skipped, during the self-test.
+    /// Live requests always require the device owner.
     func verifyOwner(_ reason: String) async -> Bool {
-        if selfTestRunning {
-            log(["event": "auth_skipped", "why": "self-test", "reason": reason, "result": selfTestAuthPasses])
-            return selfTestAuthPasses
-        }
         let ctx = LAContext()
         var err: NSError?
         guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {

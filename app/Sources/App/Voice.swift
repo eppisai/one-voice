@@ -13,13 +13,40 @@ final class SpeechInput {
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-IN"))
     private var latest = ""
     private var finalCont: CheckedContinuation<String, Never>?
-    private var buffers: [AVAudioPCMBuffer] = []
+    private var finalTimeout: DispatchWorkItem?
+    private var recognitionFinished = false
+    // A delayed tap always points to its original recording. Closing it takes
+    // a snapshot and prevents an append racing endAudio() or the next press.
+    private final class Recording {
+        private let lock = NSLock()
+        private var closed = false
+        private var audio: [AVAudioPCMBuffer] = []
+
+        func append(_ buffer: AVAudioPCMBuffer, to request: SFSpeechAudioBufferRecognitionRequest?) -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !closed, buffer.frameLength > 0 else { return false }
+            request?.append(buffer)
+            audio.append(buffer)
+            return true
+        }
+
+        func close() -> [AVAudioPCMBuffer] {
+            lock.lock()
+            defer { lock.unlock() }
+            closed = true
+            let captured = audio
+            audio = []
+            return captured
+        }
+    }
+    private var recording: Recording?
     /// The raw audio of the last press (for Apple's Hindi dictation).
     private(set) var lastBuffers: [AVAudioPCMBuffer] = []
-    private var format: AVAudioFormat?
     private var configObserver: NSObjectProtocol?
     /// Mean segment confidence of the last en-IN result (0...1), for choosing between recognisers.
     private(set) var lastConfidence: Double?
+    var onActivity: (() -> Void)?
     var onPartial: ((String) -> Void)?
     var onRouteChangeWhileRecording: (() -> Void)?
 
@@ -33,69 +60,123 @@ final class SpeechInput {
 
     /// useApple: run the en-IN recogniser live; otherwise only record (for Whisper).
     func start(useApple: Bool) throws {
+        discard()
         latest = ""
         lastConfidence = nil
-        buffers = []
+        recognitionFinished = false
+        let recording = Recording()
+        self.recording = recording
         let e = AVAudioEngine()                  // fresh engine each time: survives Bluetooth format changes
         let input = e.inputNode
-        let fmt = input.outputFormat(forBus: 0)
-        format = fmt
         if useApple, let recognizer, recognizer.supportsOnDeviceRecognition {
             let req = SFSpeechAudioBufferRecognitionRequest()
             req.requiresOnDeviceRecognition = true   // never the server: the audio may contain a PIN
             req.shouldReportPartialResults = true
             req.addsPunctuation = true
-            req.contextualStrings = ["PIN", "OTP", "Bengaluru", "Indiranagar", "One Voice", "Hinglish", "mausam", "yaad rakhna"]
+            req.contextualStrings = ["PIN", "OTP", "Bengaluru", "Indiranagar", "One Voice", "Hinglish", "mausam", "yaad rakhna", "Mokobara", "backpack", "Safari", "American Tourister", "compare", "capture this"]
             request = req
             task = recognizer.recognitionTask(with: req) { [weak self] result, error in
-                guard let self else { return }
-                if let result {
-                    self.latest = result.bestTranscription.formattedString
-                    let segs = result.bestTranscription.segments.map { Double($0.confidence) }.filter { $0 > 0 }
-                    if !segs.isEmpty { self.lastConfidence = segs.reduce(0, +) / Double(segs.count) }
-                    self.onPartial?(self.latest)
-                    if result.isFinal { self.finalCont?.resume(returning: self.latest); self.finalCont = nil }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.request === req else { return }
+                    if let result {
+                        self.latest = result.bestTranscription.formattedString
+                        let segs = result.bestTranscription.segments.map { Double($0.confidence) }.filter { $0 > 0 }
+                        if !segs.isEmpty { self.lastConfidence = segs.reduce(0, +) / Double(segs.count) }
+                        self.onPartial?(self.latest)
+                    }
+                    if result?.isFinal == true || error != nil {
+                        self.recognitionFinished = true
+                        self.finishRecognition(self.latest)
+                    }
                 }
-                if error != nil { self.finalCont?.resume(returning: self.latest); self.finalCont = nil }
             }
         }
-        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buf, _ in
-            self?.request?.append(buf)
-            self?.buffers.append(buf)
+        // Hindi uses buffered recognition. Track speech energy locally to time
+        // the pause, without treating English recognition as a Hindi transcript.
+        let capture = request
+        input.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self, weak e] buf, _ in
+            guard recording.append(buf, to: capture) else { return }
+            if let samples = buf.floatChannelData?[0], buf.frameLength > 0 {
+                var energy: Float = 0
+                for i in 0..<Int(buf.frameLength) { energy += samples[i] * samples[i] }
+                if energy / Float(buf.frameLength) > 0.0001 {
+                    DispatchQueue.main.async { [weak self, weak e] in
+                        if let e, self?.engine === e { self?.onActivity?() }
+                    }
+                }
+            }
         }
         configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: e, queue: .main) { [weak self] _ in
             guard let self, self.engine === e else { return }
-            self.engine?.inputNode.removeTap(onBus: 0)
-            self.engine?.stop()
-            self.request?.endAudio()
+            self.stopCapture()
             self.onRouteChangeWhileRecording?()
         }
-        e.prepare()
-        try e.start()
         engine = e
+        e.prepare()
+        do { try e.start() } catch { discard(); throw error }
     }
 
-    /// Stops recording; returns the Apple transcript (if used) and 16 kHz mono samples.
-    func stop() async -> (text: String, samples16k: [Float]) {
+    @discardableResult private func stopCapture() -> [AVAudioPCMBuffer] {
+        let captured = recording?.close() ?? []
+        recording = nil
         if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        var text = latest
-        if let request {
-            request.endAudio()
-            text = await withCheckedContinuation { (c: CheckedContinuation<String, Never>) in
-                finalCont = c
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                    if let fc = self?.finalCont { fc.resume(returning: self?.latest ?? ""); self?.finalCont = nil }
-                }
-            }
-        }
+        return captured
+    }
+
+    // Results, timeout and cancellation all resolve the same waiter on main.
+    private func finishRecognition(_ text: String) {
+        finalTimeout?.cancel()
+        finalTimeout = nil
+        let pending = finalCont
+        finalCont = nil
+        pending?.resume(returning: text)
+    }
+
+    /// Stop immediately without finalizing or submitting the current utterance.
+    func discard() {
+        stopCapture()
+        request = nil
         task?.cancel()
         task = nil
+        finishRecognition("")
+        lastBuffers = []
+    }
+
+    @MainActor func stop(needsSamples: Bool = true) async -> (text: String, samples16k: [Float]) {
+        guard recording != nil, !Task.isCancelled else { return ("", []) }
+        let captured = stopCapture()
+        var text = latest
+        if let active = request {
+            text = await withTaskCancellationHandler {
+                await withCheckedContinuation { (c: CheckedContinuation<String, Never>) in
+                    finalCont = c
+                    if recognitionFinished { finishRecognition(latest); return }
+                    let deadline = DispatchWorkItem { [weak self] in
+                        guard let self, self.request === active else { return }
+                        self.finishRecognition(self.latest)
+                    }
+                    finalTimeout = deadline
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: deadline)
+                    active.endAudio()
+                }
+            } onCancel: { [weak self] in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.request === active else { return }
+                    self.discard()
+                }
+            }
+            // A discard or a fresh press may have won while we were suspended.
+            guard request === active else { return ("", []) }
+        }
         request = nil
-        lastBuffers = buffers
-        return (text, resample16k())
+        task?.cancel()
+        task = nil
+        guard !Task.isCancelled else { return ("", []) }
+        lastBuffers = captured
+        return (text, needsSamples ? resample16k(captured) : [])
     }
 
     /// Self-test: on-device en-IN recognition of a WAV file. Returns the text and mean confidence.
@@ -117,12 +198,13 @@ final class SpeechInput {
         }
     }
 
-    private func resample16k() -> [Float] {
-        guard let inFmt = buffers.first?.format,
+    private func resample16k(_ buffers: [AVAudioPCMBuffer]) -> [Float] {
+        guard let inFmt = buffers.first?.format, inFmt.sampleRate > 0,
               let outFmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false),
               let conv = AVAudioConverter(from: inFmt, to: outFmt) else { return [] }
         var out = [Float]()
         for buf in buffers {
+            guard buf.format == inFmt else { return [] }
             let cap = AVAudioFrameCount(Double(buf.frameLength) * 16000 / inFmt.sampleRate) + 64
             guard let o = AVAudioPCMBuffer(pcmFormat: outFmt, frameCapacity: cap) else { continue }
             var fed = false
@@ -189,7 +271,23 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// True while something is being said or is queued to be said.
-    var isBusy: Bool { synth.isSpeaking || (neural != nil && !player.isIdle) }
+    var isBusy: Bool { !appleAsked.isEmpty || synth.isSpeaking || (neural != nil && !player.isIdle) }
+
+    private var queuedButSilentSince: Double?
+    /// A dropped delegate callback must not leave conversation mode waiting forever.
+    /// Require five continuous seconds of silence. Never reopen over active speech.
+    func recoverDroppedUtterance() {
+        guard !appleAsked.isEmpty, !synth.isSpeaking, !synth.isPaused else {
+            queuedButSilentSince = nil
+            return
+        }
+        guard let start = queuedButSilentSince else { queuedButSilentSince = Speaker.now; return }
+        guard Speaker.now - start >= 5 else { return }
+        synth.stopSpeaking(at: .immediate)
+        appleAsked.removeAll()
+        queuedButSilentSince = nil
+        onLog?(["event": "tts_dropped_utterance"])
+    }
 
     private var neuralVoiceID: String { "kokoro:\(Speaker.kokoroVoice.name)" }
 
@@ -248,9 +346,11 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         buffer = ""
         streamSpoke = false
         streamHinglish = false
+        queuedButSilentSince = nil
         player.stop()
         neural?.cancel()
         synth.stopSpeaking(at: .immediate)
+        appleAsked.removeAll()
     }
 
     func say(_ text: String) {
@@ -490,6 +590,19 @@ enum AudioRoute {
         let s = AVAudioSession.sharedInstance()
         try? s.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothHFP, .defaultToSpeaker])
         try? s.setActive(true)
+        preferGlasses()
+    }
+
+    /// Select only a recognizable glasses headset. Leave other Bluetooth devices alone.
+    @discardableResult static func preferGlasses() -> Bool {
+        let audio = AVAudioSession.sharedInstance()
+        guard let port = audio.availableInputs?.first(where: {
+            guard $0.portType == .bluetoothHFP else { return false }
+            let label = $0.portName.lowercased().filter(\.isLetter)
+            return label.hasPrefix("rbmeta") || label.contains("rayban")
+        }), !audio.currentRoute.inputs.contains(where: { $0.uid == port.uid }),
+               audio.preferredInput?.uid != port.uid else { return false }
+        do { try audio.setPreferredInput(port); return true } catch { return false }
     }
     static var headset: Bool {
         AVAudioSession.sharedInstance().currentRoute.outputs.contains { [.bluetoothHFP, .bluetoothA2DP, .headphones, .bluetoothLE].contains($0.portType) }

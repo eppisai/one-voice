@@ -75,7 +75,7 @@ targets:
           TeamID: "$(DEVELOPMENT_TEAM)"
         NSMicrophoneUsageDescription: One Voice listens while you hold the button or after you tap your glasses. Speech is recognised on this phone.
         NSSpeechRecognitionUsageDescription: Speech is recognised on this phone, never on a server.
-        NSCameraUsageDescription: The camera reads text such as posters and signs, on this phone.
+        NSCameraUsageDescription: One Voice describes scenes and reads text on this phone.
         NSFaceIDUsageDescription: Face ID protects your saved secrets.
         OVGeminiKey: $(GEMINI_API_KEY)
         OVSerperKey: $(SERPER_API_KEY)

@@ -1,0 +1,525 @@
+{
+ "name": "ASR transcript choice replay (Latin script)",
+ "about": "Logged en-IN + hi-IN dictation pairs from real phone runs (asr_test events). Replayed through ASRChooser.pick by Tests/OneVoiceCoreTests/ASRReplayTests.swift. Every pick must be Latin script; secrets must still be vaulted as digits. latin = reference transcript (user voice clips only, from stt-bench/sentences.json).",
+ "rows": [
+  {
+   "id": "hi01",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "Mera naam Ravivaar Hai",
+   "enConf": 0.443000003695488,
+   "hi": "मेरा नाम रविवार है",
+   "expect": "मेरा नाम रवि है"
+  },
+  {
+   "id": "hi02",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "Aaj Bengaluru mein Mausam Kaisa Hai",
+   "enConf": 0.8330000042915344,
+   "hi": "आज बेंगलुरु में मौसम कई है",
+   "expect": "आज बेंगलुरु में मौसम कैसा है"
+  },
+  {
+   "id": "hi03",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "meri beti ka naam Ananya Hai",
+   "enConf": 0.7182743966579437,
+   "hi": "मेरी बेटी काम अनन्या है",
+   "expect": "मेरी बेटी का नाम अनन्या है"
+  },
+  {
+   "id": "hi04",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "mujhe 16 Sa chutkula sunao",
+   "enConf": 0.6371666640043259,
+   "hi": "मुझे एक छोटी साला सुनाओ",
+   "expect": "मुझे एक छोटा सा चुटकुला सुनाओ"
+  },
+  {
+   "id": "hi05",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "Mera Bank Pe charge Do na Hai",
+   "enConf": 0.3697388370831807,
+   "hi": "मेरा बैंक पिन चार हाथ 2:09 है",
+   "expect": "मेरा बैंक पिन चार आठ दो नौ है",
+   "secret": "4829"
+  },
+  {
+   "id": "hi06",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "Bharat ki Rajdhani Kya Hai?",
+   "enConf": 0.62569779753685,
+   "hi": "भारत की राजधानी क्या है",
+   "expect": "भारत की राजधानी क्या है"
+  },
+  {
+   "id": "hi07",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "mujhe Mohali Se aur Hai",
+   "enConf": 0.14840303894986087,
+   "hi": "मुझे मूंगफली से",
+   "expect": "मुझे मूंगफली से एलर्जी है"
+  },
+  {
+   "id": "hi08",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "Call Subah Main Pune Ja raha hoon",
+   "enConf": 0.5725109999378523,
+   "hi": "सुबह में पुणे जा रहा है",
+   "expect": "कल सुबह मैं पुणे जा रहा हूँ"
+  },
+  {
+   "id": "hi09",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "Sodapratishat, kitna Hota Hai",
+   "enConf": 0.5527362730354071,
+   "hi": "सूखा 10% कितना होता है",
+   "expect": "सौ का दस प्रतिशत कितना होता है"
+  },
+  {
+   "id": "hi10",
+   "lang": "hi",
+   "source": "synthetic voice",
+   "en": "meri Beti ka naam Kya Hai?",
+   "enConf": 0.6564185857772827,
+   "hi": "मेरी बेटी काम क्या है",
+   "expect": "मेरी बेटी का नाम क्या है"
+  },
+  {
+   "id": "hinglish01",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "Aaj Bengaluru mein weather Kaisa Hai",
+   "enConf": 0.653666670123736,
+   "hi": "आज बेंगलुरु में 1 कई है",
+   "expect": "आज Bengaluru में weather कैसा है"
+  },
+  {
+   "id": "hinglish02",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "Mera Sa colour Nila Hai",
+   "enConf": 0.23965000128373504,
+   "hi": "मेरा भाई कलर नीला",
+   "expect": "मेरा favourite colour नीला है"
+  },
+  {
+   "id": "hinglish03",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "Gold ka price Aaj Kya Hai?",
+   "enConf": 0.5220231980085372,
+   "hi": "गोल करे आज क्या है",
+   "expect": "Gold का price आज क्या है"
+  },
+  {
+   "id": "hinglish04",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "meri beti ka naam Ananya Hai",
+   "enConf": 0.7296666701634725,
+   "hi": "मेरी बेटी काम अनन्या है",
+   "expect": "मेरी बेटी का नाम Ananya है"
+  },
+  {
+   "id": "hinglish05",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "Cricket ka score Kya Hai?",
+   "enConf": 0.352272504940629,
+   "hi": "क्रिकेट है",
+   "expect": "Cricket का score क्या है"
+  },
+  {
+   "id": "hinglish06",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "mujhe Coffee Bahut pasand Hai",
+   "enConf": 0.7652000069618226,
+   "hi": "मुझे बहुत पसंद",
+   "expect": "मुझे coffee बहुत पसंद है"
+  },
+  {
+   "id": "hinglish07",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "kal meri meeting Hai office mein",
+   "enConf": 0.735166663924853,
+   "hi": "मेरी है",
+   "expect": "कल मेरी meeting है office में"
+  },
+  {
+   "id": "hinglish08",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "Mobile ka battery kaise Bachaye?",
+   "enConf": 0.6820882022380829,
+   "hi": "मोबाइल कब किसे बचाई",
+   "expect": "Mobile का battery कैसे बचाएं"
+  },
+  {
+   "id": "hinglish09",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "Mera Picha 2:04 Hai",
+   "enConf": 0.2835225071758032,
+   "hi": "मेरा पिन चार कि 2:09 है",
+   "expect": "मेरा PIN चार आठ दो नौ है",
+   "secret": "4829"
+  },
+  {
+   "id": "hinglish10",
+   "lang": "hinglish",
+   "source": "synthetic voice",
+   "en": "Mumbai mein traffic Kaisa Hai",
+   "enConf": 0.7861999928951263,
+   "hi": "मुंबई में रिक्सा है",
+   "expect": "Mumbai में traffic कैसा है"
+  },
+  {
+   "id": "en01",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "What is my daughter's name?",
+   "enConf": 0.7981193313995997,
+   "hi": "व्हाट इस डॉटर्स नेम",
+   "expect": "What is my daughter's name"
+  },
+  {
+   "id": "en02",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "What is the weather in Chennai right now?",
+   "enConf": 0.7829098446028573,
+   "hi": "व्हाट इस थे इन चिनाई राइट",
+   "expect": "What is the weather in Chennai right now"
+  },
+  {
+   "id": "en03",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "My bank pin is 4829",
+   "enConf": 0.794500008225441,
+   "hi": "बैंक पिन इस तो 9",
+   "expect": "My bank PIN is four eight two nine",
+   "secret": "4829"
+  },
+  {
+   "id": "en04",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "Tell me a short joke",
+   "enConf": 0.9656000018119812,
+   "hi": "मेश",
+   "expect": "Tell me a short joke"
+  },
+  {
+   "id": "en05",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "What is 10% of 500?",
+   "enConf": 0.9658651351928711,
+   "hi": "व्हाट इस 10% ऑफ़ 500",
+   "expect": "What is ten percent of five hundred"
+  },
+  {
+   "id": "en06",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "I live in Indira Nagar",
+   "enConf": 0.3912689959009488,
+   "hi": "इस",
+   "expect": "I live in Indiranagar"
+  },
+  {
+   "id": "en07",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "Who won the last cricket match?",
+   "enConf": 0.9187334974606832,
+   "hi": "थे लास्ट क्रिकेट मैच",
+   "expect": "Who won the last cricket match"
+  },
+  {
+   "id": "en08",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "How do I change my Gmail password?",
+   "enConf": 0.9456172840935844,
+   "hi": "इस ईमेल पासवर्ड",
+   "expect": "How do I change my Gmail password"
+  },
+  {
+   "id": "en09",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "Remember that I am allergic to peanuts",
+   "enConf": 0.6707142846924918,
+   "hi": "रिमेम्बर अमेरिक टॉस",
+   "expect": "Remember that I am allergic to peanuts"
+  },
+  {
+   "id": "en10",
+   "lang": "en",
+   "source": "synthetic voice",
+   "en": "What is the capital of Australia?",
+   "enConf": 0.9287708302338918,
+   "hi": "व्हाट इस थे कैपिटल ऑफ़ ऑस्ट्रेलिया",
+   "expect": "What is the capital of Australia"
+  },
+  {
+   "id": "E01",
+   "lang": "en",
+   "source": "user voice",
+   "en": "What's the weather in Bangalore right now?",
+   "enConf": 0.7376516404561698,
+   "hi": "What's थे इन बैंगलोर राइट",
+   "expect": "What's the weather in Bengaluru right now?",
+   "latin": "what's the weather in bengaluru right now"
+  },
+  {
+   "id": "E02",
+   "lang": "en",
+   "source": "user voice",
+   "en": "Remember that my sister's name is Priya, and she, she lives in Pune",
+   "enConf": 0.7216907854263599,
+   "hi": "रिमेम्बर दैट सिस्टर्स नेम इस प्रिय एंड लाइव्स पुणे",
+   "expect": "Remember that my sister's name is Priya and she lives in Pune.",
+   "latin": "remember that my sister's name is priya and she lives in pune"
+  },
+  {
+   "id": "E03",
+   "lang": "en",
+   "source": "user voice",
+   "en": "My bank pin is 4829",
+   "enConf": 0.7233238716920217,
+   "hi": "बैंक बैंक इस फॉर 29",
+   "expect": "My bank PIN is four eight two nine.",
+   "latin": "my bank pin is four eight two nine",
+   "secret": "4829"
+  },
+  {
+   "id": "E04",
+   "lang": "en",
+   "source": "user voice",
+   "en": "Without OTP, I just got is 604917",
+   "enConf": 0.6338805396109819,
+   "hi": "607",
+   "expect": "The OTP I just got is six zero four nine one seven.",
+   "latin": "the otp i just got is six zero four nine one seven",
+   "secret": "604917"
+  },
+  {
+   "id": "E05",
+   "lang": "en",
+   "source": "user voice",
+   "en": "What's the running status of the train? 12951?",
+   "enConf": 0.8890389949083328,
+   "hi": "What's थे रनिंग स्टेटस ऑफ़ थे ट्रेन 12951",
+   "expect": "What's the running status of train one two nine five one?",
+   "latin": "what's the running status of train one two nine five one"
+  },
+  {
+   "id": "E06",
+   "lang": "en",
+   "source": "user voice",
+   "en": "Remind me to take my Delma for tea tablet at nine tonight",
+   "enConf": 0.715518360788172,
+   "hi": "में तो टेक दलमा फॉर टेबलेट ऐट नाइन",
+   "expect": "Remind me to take my Telma forty tablet at nine tonight.",
+   "latin": "remind me to take my telma forty tablet at nine tonight"
+  },
+  {
+   "id": "E07",
+   "lang": "en",
+   "source": "user voice",
+   "en": "My email password is perfect, purple elephant dance",
+   "enConf": 0.937591586794172,
+   "hi": "ईमेल पासवर्ड इस हाँ डांस",
+   "expect": "My email password is purple elephant dance.",
+   "latin": "my email password is purple elephant dance"
+  },
+  {
+   "id": "E08",
+   "lang": "en",
+   "source": "user voice",
+   "en": "How many states does India have?",
+   "enConf": 0.9891868432362875,
+   "hi": "स्टेट्स ऑफ़ इंडिया हैव",
+   "expect": "How many states does India have?",
+   "latin": "how many states does india have"
+  },
+  {
+   "id": "H01",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "Charge art two, no hair",
+   "enConf": 8.628994692116976e-05,
+   "hi": "मेरा में चार आठ नौ है",
+   "expect": "मेरा बैंक पिन चार आठ दो नौ है",
+   "latin": "mera bank pin char aath do nau hai",
+   "secret": "4829"
+  },
+  {
+   "id": "H02",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "Delhi mein Mausam Kaisa Hai",
+   "enConf": 0.7255999922752381,
+   "hi": "आज दिल्ली में मौसम है",
+   "expect": "आज दिल्ली में मौसम कैसा है",
+   "latin": "aaj dilli mein mausam kaisa hai"
+  },
+  {
+   "id": "H03",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "Priya",
+   "enConf": 0.3529999852180481,
+   "hi": "मेरी बहन काम प्रिय है और वह पुणे में रहती है",
+   "expect": "मेरी बहन का नाम प्रिया है और वह पुणे में रहती है",
+   "latin": "meri behen ka naam priya hai aur vah pune mein rehti hai"
+  },
+  {
+   "id": "H04",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "mujhe kal 7 AM Dawai Leni Hai Yaad aana",
+   "enConf": 0.1484182852187327,
+   "hi": "मुझे कल 7 AM दाई लेनी है याद दिलाना",
+   "expect": "मुझे कल सुबह सात बजे दवाई लेने की याद दिलाना",
+   "latin": "mujhe kal subah saat baje dawai lene ki yaad dilana"
+  },
+  {
+   "id": "H05",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "OTP shoonya Char 9:160 Hai",
+   "enConf": 0.2788811151869595,
+   "hi": "छह शून्य 4: नौ एक 60 है",
+   "expect": "ओटीपी छह शून्य चार नौ एक सात है",
+   "latin": "otp chhah shunya char nau ek saat hai",
+   "secret": "604917"
+  },
+  {
+   "id": "H06",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "Bharat ki sabse Lambi Nadi Kaunsi?",
+   "enConf": 0.10295027090857427,
+   "hi": "भारत की सब से लंबी नदी कौन से है",
+   "expect": "भारत की सबसे लंबी नदी कौन सी है",
+   "latin": "bharat ki sabse lambi nadi kaun si hai"
+  },
+  {
+   "id": "H07",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "meri Behen kahan Re Diya",
+   "enConf": 0.20209002122282982,
+   "hi": "मेरी बहन कहाँ रहती है",
+   "expect": "मेरी बहन कहाँ रहती है",
+   "latin": "meri behen kahan rehti hai"
+  },
+  {
+   "id": "H08",
+   "lang": "hi",
+   "source": "user voice",
+   "en": "Saka 18 Prashant kitna Hota Hai AI",
+   "enConf": 0.5275833308696747,
+   "hi": "118% कितना होता है",
+   "expect": "सौ का अठारह प्रतिशत कितना होता है",
+   "latin": "sau ka atharah pratishat kitna hota hai"
+  },
+  {
+   "id": "G01",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "Mera ATM pin are 829",
+   "enConf": 0.09547378569550347,
+   "hi": "मेरा पे 4: 8:209 है",
+   "expect": "Mera ATM PIN chaar aath do nau hai.",
+   "latin": "mera atm pin char aath do nau hai",
+   "secret": "4829"
+  },
+  {
+   "id": "G02",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "Call Mumbai mein",
+   "enConf": 0.28033333520094555,
+   "hi": "बंबई में",
+   "expect": "Kal Mumbai mein weather kaisa rahega?",
+   "latin": "kal mumbai mein weather kaisa rahega"
+  },
+  {
+   "id": "G03",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "",
+   "enConf": null,
+   "hi": "भैया क्या है",
+   "expect": "Meri dawai ka time kya hai?",
+   "latin": "meri dawai ka time kya hai"
+  },
+  {
+   "id": "G04",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "OTP aaya Hai 604917 customer care ka number dhoondo",
+   "enConf": 0.7440000069992883,
+   "hi": "आया है 640 917 कस्टमर्स के नंबर ढूँढ दो",
+   "expect": "OTP aaya hai six zero four nine one seven, customer care ka number dhoondh do.",
+   "latin": "otp aaya hai six zero four nine one seven customer care ka number dhoondh do",
+   "secret": "604917"
+  },
+  {
+   "id": "G05",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "Office Wi-Fi ka password zebra Lotus 91",
+   "enConf": 0.921875,
+   "hi": "ऑफिस फ़ाई पासवर्ड ज़ेबरा इस है",
+   "expect": "Office wifi ka password Zebra Lotus ninety one hai.",
+   "latin": "office wifi ka password zebra lotus ninety one hai"
+  },
+  {
+   "id": "G06",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "Aaj cricket score Kya Hai?",
+   "enConf": 0.45631120204925535,
+   "hi": "आज काल क्रिकेट स्कोर क्या है",
+   "expect": "Aaj ka cricket score kya hai?",
+   "latin": "aaj ka cricket score kya hai"
+  },
+  {
+   "id": "G07",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "Yaad rakhna meri Dawai Tama Hoti Hai",
+   "enConf": 0.5022857104028974,
+   "hi": "याद रखना मेरी दाई तेल माँ होती है",
+   "expect": "Yaad rakhna, meri dawai Telma forty hai.",
+   "latin": "yaad rakhna meri dawai telma forty hai"
+  },
+  {
+   "id": "G08",
+   "lang": "hinglish",
+   "source": "user voice",
+   "en": "1 Saka 18% kitna Hota Hai",
+   "enConf": 0.66023870408535,
+   "hi": "118% कितना होता है",
+   "expect": "Ek sau ka athaarah percent kitna hota hai?",
+   "latin": "ek sau ka atharah percent kitna hota hai"
+  }
+ ]
+}

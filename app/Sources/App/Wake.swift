@@ -5,11 +5,11 @@ import Speech
 import SwiftUI
 import UIKit
 
-// MARK: - Wake word ("Hey One Voice")
+// MARK: - Wake word ("Hey Bandhu")
 
 /// Listens through the current audio route (the glasses mic when the Ray-Ban is connected) with Apple's
 /// on-device en-IN recogniser, and looks only for the wake phrase. Nothing is kept until it hears it.
-/// Whatever follows the wake phrase, until a 2 s pause, is the command, so "Hey One Voice, what's the
+/// Whatever follows the wake phrase, until a 2 s pause, is the command, so "Hey Bandhu, what's the
 /// weather?" works in one go. Recognition never uses the server.
 final class WakeListener {
     /// Matched as whole words in the normalized transcript; at the same place the longer phrase is reported.
@@ -20,6 +20,9 @@ final class WakeListener {
         "hey bandu", "hey bondhu", "hey bundhu", "hey band who", "hey bun do", "hey bandoo",
         "bandhu", "bandu", "bondhu", "bundhu", "bandhoo", "bandoo", "bandho",
         "हे बंधु", "बंधु", "बन्धु", "बंधू", "बंदु", "बांधु",
+        // "Hey One Voice" also wakes it (the product's name).
+        "hey one voice", "hi one voice", "ok one voice", "okay one voice", "hey wan voice", "hey won voice", "hey van voice",
+        "one voice", "onevoice", "1 voice", "हे वन वॉइस", "वन वॉइस", "वन वॉयस",
     ]
     private static let phraseWords: [(phrase: String, words: [String])] =
         phrases.map { ($0, $0.split(separator: " ").map(String.init)) }
@@ -85,7 +88,7 @@ final class WakeListener {
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true   // never the server
         req.addsPunctuation = true               // same as the talk path, so the command reads the same
-        req.contextualStrings = ["Bandhu", "Hey Bandhu", "बंधु"]
+        req.contextualStrings = ["Bandhu", "Hey Bandhu", "बंधु", "Hey One Voice", "One Voice", "capture this", "what do you see"]
         lock.lock(); request = req; lock.unlock()
         requestStarted = Date()
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
@@ -115,7 +118,7 @@ final class WakeListener {
     }
 
     /// Lowercase, punctuation and symbols turned into spaces, spaces collapsed: the recogniser keeps revising
-    /// commas and capitals ("hey one voice" → "Hey, One Voice,"), so the wake phrase is found in this form.
+    /// commas and capitals ("hey bandhu" → "Hey, Bandhu,"), so the wake phrase is found in this form.
     static func normalize(_ text: String) -> String {
         words(text).map(\.word).joined(separator: " ")
     }
@@ -142,7 +145,7 @@ final class WakeListener {
     }
 
     /// The wake phrase and the command after it in this version of the transcript, or nil if there is no
-    /// wake phrase. Re-found on every partial. The earliest wake phrase wins, so "Hey One Voice, what is
+    /// wake phrase. Re-found on every partial. The earliest wake phrase wins, so "Hey Bandhu, what is
     /// One Voice?" asks "what is One Voice?". The command keeps the recogniser's own spelling and punctuation.
     static func match(_ text: String) -> (phrase: String, command: String)? {
         let w = words(text)
@@ -258,7 +261,7 @@ final class WakeWord: ObservableObject {
     func attach(_ m: AppModel) {
         model = m
         listener.onWake = { [weak self] raw, phrase in self?.wakeHeard(raw: raw, phrase: phrase) }
-        listener.onPartial = { [weak self] t in self?.model?.partial = t }
+        listener.onPartial = { [weak self] t in self?.model?.partial = t.isEmpty ? "" : "Hearing speech…" }
         listener.onCommand = { [weak self] cmd, raw in self?.commandHeard(cmd, raw: raw) }
         listener.onError = { [weak self] why in
             guard let self else { return }
@@ -297,7 +300,7 @@ final class WakeWord: ObservableObject {
         if !m.ready { return "loading" }
         if SFSpeechRecognizer.authorizationStatus() != .authorized { return "no speech permission" }
         if UIApplication.shared.applicationState == .background { return "in background" }
-        if m.listening { return "talk" }
+        if m.listening || m.transcribing || m.conversationActive || m.selfTestRunning { return "talk" }
         if m.thinking || m.looking { return "thinking" }
         if m.speaker.isBusy { return "speaking" }
         return nil
@@ -332,27 +335,27 @@ final class WakeWord: ObservableObject {
     }
 
     private func wakeHeard(raw: String, phrase: String) {
-        guard let m = model else { return }
+        guard let m = model, m.canStart else { return }
         Chime.start()
         state = "heard"
         m.partial = ""
         m.status = "Heard “Bandhu”… go ahead"
-        m.log(["event": "wake_heard", "raw": raw, "phrase": phrase, "audio": AudioRoute.describe])
+        m.log(["event": "wake_heard", "phrase": phrase, "audio": AudioRoute.describe])
     }
 
     private func commandHeard(_ cmd: String, raw: String) {
-        guard let m = model else { return }
+        guard let m = model, m.canStart else { return }
         Chime.stop()
         quietSince = Date()
         state = "paused (answering)"
         m.partial = ""
-        m.log(["event": "wake_command", "raw": raw, "command": cmd, "empty": cmd.isEmpty])
+        m.log(["event": "wake_command", "chars": cmd.count, "empty": cmd.isEmpty])
         guard !cmd.isEmpty else {
             m.status = "Heard “Bandhu” but no question. Say it again with your question."
             return
         }
-        m.status = "Heard: “\(cmd)”"
-        Task { await m.ask(cmd, hint: OneVoiceCore.Text.hasDevanagari(cmd) ? .hi : nil) }
+        m.status = "Processing your question…"
+        Task { await m.ask(cmd, hint: OneVoiceCore.Text.hasDevanagari(cmd) ? .hi : nil, wakeTranscript: raw) }
     }
 }
 
