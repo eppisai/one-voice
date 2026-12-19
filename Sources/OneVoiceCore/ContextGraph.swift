@@ -59,7 +59,7 @@ enum ContextGraph {
         let s = normalize(Text.replace(fact.text, #"^(?:actually|correction|no wait)[,: ]+"#, with: ""))
         let owner = "(" + word + "|" + me + ")"
         let name = "(" + word + ")"
-        if let m = Calculator.groups(s, "^" + owner + "/" + name + "(?:/name is| is named| is called| is) " + name + "$")
+        if let m = Calculator.groups(s, "^" + owner + "/" + name + "(?:/name is| name is| is named| is called| is) " + name + "$")
             ?? Calculator.groups(s, "^" + owner + "/" + name + "/(?:naam|नाम) " + name + " (?:hai|है)$"),
            let field = role(m[1]), !MemoryStore.notNames.contains(m[2].lowercased()),
            !MemoryStore.stop.contains(m[2].lowercased()), role(m[2]) == nil {

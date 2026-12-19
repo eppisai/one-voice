@@ -17,6 +17,7 @@ public struct Policy: Codable, Sendable {
     public var autoEscalate = false           // D1: off. The phone offers "Want me to check online?" and sends the exact line only on yes
     public var cloudTranscription = false     // OFF by default: raw audio upload needs the user's explicit consent (and both transcripts checked, no secret cue)
     public var cloudTranscriptionBelow = 0.6  // en-IN confidence under this counts as unsure
+    public var homeCity = "Bengaluru"         // a setting, not a memory fact: weather/AQI/rain questions that name no place search for this city
     public var cloudTimeoutS = 9.0           // search ≈3 s + answer ≈1–2 s on venue networks; 6 s timed out on the phone
     // Cost
     public var cloudBudgetINR = 0.80          // per conversation

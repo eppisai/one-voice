@@ -612,7 +612,10 @@ final class AppModel: ObservableObject {
         await respondToVoice(text, hint: inputLang == .english ? .en : hint, en: wakeTranscript)
     }
 
-    private func respondToVoice(_ text: String, hint: ReplyLang?, en: String = "", hi: String = "") async {
+    private func respondToVoice(_ heard: String, hint: ReplyLang?, en: String = "", hi: String = "") async {
+        // Every voice command is in Latin letters and starts after the wake word ("हे बंधु रिमेम्बर…" → "remember…").
+        var text = WakeListener.stripLeadingWake(heard)
+        if Text.hasDevanagari(text) { text = WakeListener.stripLeadingWake(Romanize.latin(text)) }
         if let reason = VoiceCredentialGuard.retryReason(selected: text, en: en, hi: hi, vault: vault) {
             assistant.cancelConfirmations()
             let lang = hint ?? Text.detectLang(text)

@@ -179,6 +179,16 @@ public final class MemoryStore {
     /// "कल सुबह मुझे…", "Aaj main…": a time phrase before the first-person word.
     static let timeLead = "^\\s*(?:kal|aaj|parson|parso|कल|आज|परसों)(?:\\s+(?:subah|shaam|sham|raat|dopahar|सुबह|शाम|रात|दोपहर))?[\\s,]+"
 
+    /// A save request asked as a question: "Can you remember (the fact) that my…", "Please note this fact: my…".
+    static let saveAsk = "\\b(can|could|will|would)\\s+you\\s+(please\\s+)?(remember|note|save|keep in mind|yaad rakh\\w*)\\s+(this\\s+|the\\s+)?(fact\\s+)?(that\\s+)?[,:]?\\s*(my|mera|meri|mere|i|i'm|i am|main)\\b"
+    static let saveLeadIn = "^\\s*((can|could|will|would)\\s+you\\s+)?(please\\s+)?(remember|note( down)?|save|keep in mind|take|yaad rakh\\w*)(\\s+(this|it|these|the))?(\\s+as)?(\\s+a)?(\\s+(fact|facts))?(\\s+that)?\\s*[,:]?\\s*(?=\\S)"
+    /// The fact itself, without "remember this fact," / "can you remember the fact that" and a trailing "?".
+    public static func stripSaveLeadIn(_ text: String) -> String {
+        let t = Text.replace(text, saveLeadIn, with: "")
+        guard Text.words(t).count >= 3 else { return text }
+        return Text.replace(t, "\\s*[?]+\\s*$", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     public static func shouldSave(_ text: String) -> Bool {
         if Text.matches(text, explicit) { return true }
         let t = stripDiscourse(text)

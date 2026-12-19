@@ -809,8 +809,10 @@ public final class Assistant {
 
         // A fact is short. A 56-word message to the assistant ("I asked you to…") is conversation, never a saved fact.
         if understood == nil, (MemoryStore.shouldSave(remainder) || namedPersonFact(remainder)) && red.keywordLabel == nil,
-           Text.words(remainder).count <= 30, !Text.matches(remainder, "\\b(i asked you|can you|could you|do you understand|you should|you need to|you have to|are you|did you)\\b") {
-            let fact = MemoryStore.stripDiscourse(remainder)   // "Acha, meri beti…" is saved and read back as "Meri beti…"
+           Text.words(remainder).count <= 30,
+           Text.matches(remainder, MemoryStore.saveAsk) || !Text.matches(remainder, "\\b(i asked you|can you|could you|do you understand|you should|you need to|you have to|are you|did you)\\b") {
+            // "Acha, meri beti…" is saved as "Meri beti…"; "Can you remember the fact that my father's name is X?" as "my father's name is X".
+            let fact = MemoryStore.stripSaveLeadIn(MemoryStore.stripDiscourse(remainder))
             if memory.isRepeat(fact) { return finish(joined(prefix, L.alreadyKnow(lang)), .memorySave, "already saved") }
             if let old = memory.conflict(for: fact) {
                 pendingReplace = (fact, old.id)

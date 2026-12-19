@@ -24,6 +24,22 @@ final class WakeListener {
         "hey one voice", "hi one voice", "ok one voice", "okay one voice", "hey wan voice", "hey won voice", "hey van voice",
         "one voice", "onevoice", "1 voice", "हे वन वॉइस", "वन वॉइस", "वन वॉयस",
     ]
+    /// "Bandhu, remember my friend's name is Ishita" → "remember my friend's name is Ishita". A wake word said again
+    /// inside a running conversation is not part of the command, and must never end up in a saved fact.
+    static func stripLeadingWake(_ text: String) -> String {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let extra = ["he bandhu", "hey bandhu ji", "bandhu ji", "hai bandhu", "he one voice"]
+        for p in (phrases + extra).sorted(by: { $0.count > $1.count }) {
+            let pat = "^\\s*" + NSRegularExpression.escapedPattern(for: p) + "(?=$|[\\s,.!?।])[\\s,.!?।]*"
+            if let r = t.range(of: pat, options: [.regularExpression, .caseInsensitive]) {
+                let rest = String(t[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !rest.isEmpty { t = rest }
+                break
+            }
+        }
+        return t
+    }
+
     private static let phraseWords: [(phrase: String, words: [String])] =
         phrases.map { ($0, $0.split(separator: " ").map(String.init)) }
 
