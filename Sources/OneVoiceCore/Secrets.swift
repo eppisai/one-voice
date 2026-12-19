@@ -61,6 +61,9 @@ public final class SecretRedactor {
         ("\\bkhufiya\\b|\\bsecret code\\b", "secret code"),
         (#"\b(?:locker|door|safe|lock|security|alarm|gate|garage)(?:\s+access)?\s+(?:(?:ka|ki)\s+)?code\b|(?:लॉकर|लाकर|तिजोरी|दरवाज़े|दरवाजे|ताले|गेट|सुरक्षा|अलमारी)(?:\s+का)?\s+कोड"#, "code"),
         ("\\batm\\b.{0,12}\\b(number|no|code|wala)\\b|\\bdebit card (number|no|pin)\\b", "PIN"),
+        // Dictation mishears "ATM PIN" as "ATM payment / pen / bin / ping". After "ATM" those words, or any
+        // 4–6 digit number in the same breath ("my ATM … is 5562"), are a PIN: protecting too much is the safe side.
+        ("\\batm\\s+(payment|pen|bin|ben|been|ping|pain|paint|pine|bean|peen|pinn|pinne|pain)\\b|\\batm\\b[^0-9.?!।]{0,24}?\\b(is|hai|=|:)?\\s*[0-9०-९]{4,6}\\b|एटीएम\\s*(पेमेंट|पेन|बिन|पिंग)|एटीएम[^0-9।?]{0,20}[0-9०-९]{4,6}", "PIN"),
         ("पिन|पासवर्ड|ओटीपी|सीवीवी|आधार|खाता संख्या|गुप्त", "PIN"),
     ]
 

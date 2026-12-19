@@ -270,7 +270,15 @@ public final class Assistant {
            let city = Text.words(clause).last, Self.regionalCities.contains(city) {
             publicCity = city
         }
-        for w in Self.caseSensitive(masked, "\\b[A-Z][a-zA-Z]{2,}\\b") where !Self.isPublicWord(w) && w != w.uppercased() && w.lowercased() != publicCity { found.insert(w) }
+        // "weather today in Sri Lanka": a place after in/at/to/from/near is public when the sentence names no one
+        // personal (no my/mera, no relative). "My sister lives in Koramangala" keeps Koramangala private.
+        var placeWords = Set<String>()
+        if !Text.matches(masked, "\\b(my|mera|meri|mere|our|hamara|uska|uski|unka|unki|his|her)\\b|\\b(?i:\(Self.relationWord))\\b") {
+            for m in Self.caseSensitive(masked, "\\b(?:in|at|to|from|near|of)\\s+[A-Z][a-zA-Z]+(?:\\s+[A-Z][a-zA-Z]+)?") {
+                for w in m.split(separator: " ").dropFirst() { placeWords.insert(String(w)) }
+            }
+        }
+        for w in Self.caseSensitive(masked, "\\b[A-Z][a-zA-Z]{2,}\\b") where !Self.isPublicWord(w) && w != w.uppercased() && w.lowercased() != publicCity && !placeWords.contains(w) { found.insert(w) }
         // "मेरी बहन रिया", "मेरी माँ सुनीता": the word after a Hindi relation word is a name.
         for m in Text.all(masked, "(?:बहन|भाई|बेटी|बेटा|माँ|मां|मम्मी|पापा|पति|पत्नी|दोस्त|सहेली|मौसी|चाचा|चाची|मामा|मामी|नाना|नानी|दादा|दादी|भाभी)\\s+[^\\s,.?!।]+") {
             if let w = m.split(separator: " ").last.map(String.init), !Text.matches(w, "^(का|की|के|को|ने|है|से|में|और)$") { found.insert(w) }
