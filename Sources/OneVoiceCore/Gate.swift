@@ -15,7 +15,7 @@ public struct CloudQuery: Codable, Sendable {
 public enum QueryBuilder {
     static let fillers = "^\\s*(hey|hi|hello|ok|okay|so|and|also|please|one voice)[,!. ]+|\\b(can you|could you|would you|please|kindly|tell me|let me know|mujhe batao|mujhe bataiye|mujhe bata|zara|batao|bataiye|bata do|kya aap|aap)\\b"
 
-    static let weatherWords = "\\b(weather|temperature|forecast|rain|raining|humid|humidity|aqi|air quality|pollution|mausam|barish|baarish|garmi|sardi|thand)\\b|मौसम|बारिश|तापमान|वेदर"
+    static let weatherWords = "\\b(weather|temperature|forecast|rain|raining|humid|humidity|aqi|air quality|pollution|mausam|barish|baarish|garmi|sardi|thand|nearby|near me|open now|around me|paas mein|aas paas)\\b|मौसम|बारिश|तापमान|वेदर|पास में"
     /// A place is already named: "in Pune", "Mumbai mein", "for Delhi", or a capitalised word after at/in/for.
     static let placeCue = "\\b(in|at|for|near|of)\\s+[A-Za-z][A-Za-z]+|\\b[A-Za-z]+\\s+(mein|me|ka|ki|ke)\\s+(weather|mausam|temperature|baarish|barish)|\\b(bengaluru|bangalore|mumbai|delhi|pune|chennai|hyderabad|kolkata|goa|jaipur|ahmedabad|noida|gurgaon|gurugram|lonavla|london|dubai)\\b"
     public static func build(from text: String, lang: ReplyLang, needsSearch: Bool, policy: Policy, stripNames: [String] = []) -> CloudQuery {
@@ -28,9 +28,9 @@ public enum QueryBuilder {
         let namesSomeone = stripNames.contains { n in n.count >= 2 && Text.matches(text, "\\b" + NSRegularExpression.escapedPattern(for: n) + "\\b") }
         // Never for a saved person's place or the user's own ("Kavya ke office ke paas", "near my office"): the gate decides those.
         if needsSearch, !policy.homeCity.isEmpty, !namesSomeone, !Router.isPersonal(text),
-           !Text.matches(text, "\\b(office|ghar|home|house|school|college|my|mera|meri|mere|uske|uski|unke|unki|her|his)\\b|मेरे|मेरी|मेरा|घर|ऑफिस"),
+           !Text.matches(text, "\\b(office|ghar|home|house|school|college|mera|meri|mere|uske|uski|unke|unki|her|his)\\b|\\bmy\\b(?! (?:city|area))|मेरे|मेरी|मेरा|घर|ऑफिस"),
            Text.matches(q, weatherWords), !Text.matches(q, placeCue) {
-            q = Text.replace(q, "[?]+$", with: "") + " in " + policy.homeCity
+            q = Text.replace(Text.replace(q, "[?]+$", with: ""), "\\s*\\b(near me|around me)\\b", with: "") + " in " + policy.homeCity
         }
         // Do not cut a question or a private value in half. Shorten common units
         // and instructions only. G6 rejects anything still over the limit.

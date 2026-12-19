@@ -55,6 +55,8 @@ public struct Reply: Sendable {
 /// Orchestrates one turn: redact → save / route → answer on the phone or the cloud → check the output.
 public final class Assistant {
     public var policy: Policy
+    /// The home-city setting from policy.json; a city the user said they live in overrides it per turn.
+    lazy var defaultHomeCity: String = policy.homeCity
     public let llm: LocalLLM
     public var cloud: CloudService?
     public let vault: VaultStore
@@ -886,6 +888,17 @@ public final class Assistant {
         if decision.kind == .local, !memory.active.isEmpty, Text.matches(remainder, "\\b(phir se batao|dobara batao|fir se batao|tell me again|remind me (what|which|who|where|when))\\b") {
             decision = .init(kind: .memory, reason: "asked to recall again", needsSearch: false)
         }
+        // "Which pharmacies are open nearby?" → "Which city?" → "Pune.": the bare place completes the last live question.
+        if decision.kind != .cloud, let prev = lastCloudQuestion, let last = turns.last,
+           last.route == .cloud || last.route == .offlineLive || last.route == .confirm,
+           Text.matches(last.reply, "\\b(which city|what city|which area|specific city|city name|a city|your city|which location|specific location|your location|location you|kaunsa shehar|kis shehar|kaun sa shehar)\\b|शहर"),
+           Text.words(remainder).count <= 3, !Router.isPersonal(remainder), SecretRedactor.keyword(in: remainder) == nil,
+           let place = Text.all(remainder, "^\\s*(?:in\\s+|for\\s+)?([A-Za-z][A-Za-z ]{1,30}?)[\\s.!?]*$").first {
+            let city = Text.replace(place, "^\\s*(?:in|for)\\s+", with: "").trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))
+            remainder = Text.replace(Text.replace(prev, "[?.!]+\\s*$", with: ""), "\\s*\\b(near me|nearby|around me)\\b", with: "") + " in " + city
+            decision = .init(kind: !online ? .offlineLive : (policy.cloudBudgetINR - totalCostINR > 0 ? .cloud : .budget),
+                             reason: "the city for the last live question", needsSearch: true)
+        }
         // A short follow-up to the last live question ("and tomorrow?", "aur kal?") stays a live question.
         // Online it goes to the cloud; offline it is rewritten on the phone and queued for when the network returns.
         if decision.kind == .local, let prev = lastCloudQuestion, turns.last?.route == .cloud || turns.last?.route == .offlineLive,
@@ -918,6 +931,7 @@ public final class Assistant {
             default: break
             }
         }
+        policy.homeCity = memory.selfCity ?? defaultHomeCity
         if let p = Self.place(in: remainder) { lastCloudPlace = p }
         switch decision.kind {
         case .memory:

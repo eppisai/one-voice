@@ -73,6 +73,9 @@ public final class MemoryStore {
         }
         let rel = Self.concepts(text).intersection(Self.relations)
         guard !rel.isEmpty else { return nil }
+        // Two friends (Anya, then Dev) are two people, not a correction; family relations still ask first.
+        // An explicit correction ("actually…", "no, …") still replaces through the correction path.
+        guard !rel.isSubset(of: ["friend"]) else { return nil }
         // Whose relation it is matters: "Ishita's mother's name is Sunita" never conflicts with "My mother's name is Suman".
         let owner = Self.owner(of: text)
         return active.last { f in
@@ -102,6 +105,22 @@ public final class MemoryStore {
     static func sameOwner(_ a: String?, _ b: String?) -> Bool {
         guard let a, let b else { return true }      // can't tell: keep asking, as before
         return a == b
+    }
+
+    /// Where the user lives, if they said so ("I live in Pune", "My name is Aman and I live in Indiranagar, Bengaluru").
+    public var selfCity: String? {
+        for f in active.reversed() {
+            let t = f.text
+            if let m = Text.all(t, "\\b(?:i live in|i stay in|i'm based in|i am based in|i'm from|i am from|i live at)\\s+[A-Za-z ,]+").first {
+                let place = Text.replace(m, "^.*?\\b(?:in|at|from)\\s+", with: "")
+                let last = place.split(separator: ",").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+                let city = Text.replace(last, "\\s+(and|but|with|since|for)\\b.*$", with: "").trimmingCharacters(in: CharacterSet(charactersIn: " ."))
+                if !city.isEmpty, city.split(separator: " ").count <= 3 { return city }
+            }
+            if let m = Text.all(t, "\\b(?:main|mai|hum)\\s+([A-Z][a-z]+)\\s+(?:mein|me)\\s+(?:rehta|rehti|rahta|rahti|rehte)\\b").first,
+               let w = m.split(separator: " ").dropFirst().first { return String(w) }
+        }
+        return nil
     }
 
     /// People's names the user told us, so they can be stripped from any cloud query.
@@ -189,7 +208,10 @@ public final class MemoryStore {
         return Text.replace(t, "\\s*[?]+\\s*$", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Asking for something ("… plan banao", "… बताओ", "… bhej do") is never a fact to save.
+    static let hindiRequest = "(बनाओ|बना दो|बनाइए|बताओ|बता दो|बताइए|करो|कर दो|कीजिए|दो|दीजिए|भेजो|भेज दो|ढूंढो|ढूँढो|सुनाओ|लिखो|लिख दो)[\\s।?!.]*$|\\b(banao|bana do|banaiye|batao|bata do|bataiye|karo|kar do|kijiye|bhejo|bhej do|dhundho|dhoondho|sunao|likho|likh do)\\b[\\s?!.]*$"
     public static func shouldSave(_ text: String) -> Bool {
+        if Text.matches(text, hindiRequest) && !Text.matches(text, "\\b(yaad rakh|remember|note kar)|याद रख|नोट कर") { return false }
         if Text.matches(text, explicit) { return true }
         let t = stripDiscourse(text)
         let words = Set(Text.words(t))
