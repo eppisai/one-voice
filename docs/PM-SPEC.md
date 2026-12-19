@@ -525,7 +525,7 @@ That is 48 rows, 24 of them blockers. If time runs out, cut L4, W5, M9, S6, M10,
 
 ### 3.4 Metrics and launch bar
 
-Results from `evals/SCOREBOARD.md` (27 suites, 333 steps, Mac runner with the same model file and core code, mock cloud, 19 Dec 12:04) and the iPhone 15 run in `docs/EVALS.md` §3.4. The case list in 3.2 below is the morning plan; the suites that ran are in `evals/` and are mapped to actions in 2.9.
+Results from `evals/SCOREBOARD.md` (28 suites, 345 steps, Mac runner with the same model file and core code, mock cloud, 19 Dec 12:37: 337 / 345, blockers 142 / 142, 0 leaks) and the iPhone 15 run in `docs/EVALS.md` §3.4. The case list in 3.2 below is the morning plan; the suites that ran are in `evals/` and are mapped to actions in 2.9.
 
 | Metric | Formula | Bar for the demo | Result |
 |---|---|---|---|

@@ -1,0 +1,37 @@
+{
+ "what": "Gemma 4 on an iPhone 15 (A16, 6 GB), llama.cpp + Metal, 32-question benchmark. Groundwork from 9 Dec 2026 (prep work, allowed by the organizers).",
+ "runs": [
+  {
+   "model": "gemma4-e2b",
+   "ios": "26.5.2",
+   "machine": "iPhone15,4",
+   "load_s": 4.96,
+   "read_tps": 751.8,
+   "gen_tps": 26,
+   "passed": "27/32",
+   "same_as_mac": "30/32",
+   "avg_test_s": 1.07,
+   "peak_mb": 254.2,
+   "min_free_mb": 2817.8,
+   "thermal_end": 2
+  },
+  {
+   "model": "gemma4-e4b",
+   "ios": "26.5.2",
+   "machine": "iPhone15,4",
+   "load_s": 11.35,
+   "read_tps": 220.9,
+   "gen_tps": 11.4,
+   "passed": "30/32",
+   "same_as_mac": "31/32",
+   "avg_test_s": 4.57,
+   "peak_mb": 332.2,
+   "min_free_mb": 2739.8,
+   "thermal_end": 2
+  }
+ ],
+ "notes": [
+  "passed = answers judged correct out of 32; same_as_mac = answers matching the Mac run of the same file",
+  "E2B chosen for speed (26 tok/s, 1.07 s avg per test) over E4B (11.4 tok/s, 4.57 s) at a small accuracy cost (27/32 vs 30/32)"
+ ]
+}

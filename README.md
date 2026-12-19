@@ -58,9 +58,9 @@ Mic (Ray-Ban Meta glasses over Bluetooth, or the phone)
 
 - Judges' script (15 turns, network off and on, PIN, live question, poster), run **on the iPhone 15**: all 15 turns correct, **₹0.213** for the whole chat (2 live questions, 4 cloud calls), **0 private values in cloud traffic**. ₹0.424 when the question asked offline is also answered on reconnect.
 - Cost guarantee: the app stops cloud use at **₹0.80 per chat** (`cloudBudgetINR`), checked on every cloud path; a chat can end at most one turn over, about ₹0.95. The per-turn cap (`maxTurnCostINR`) is not enforced yet. Cloud voice for the same chat would cost about ₹5.25.
-- Speed on the phone: on-device answers 0.7–1.3 s for the full answer; cloud answers 2.2–3.7 s, with a spoken "let me check online" first; Hindi dictation 0.12–0.3 s per clip.
-- Eval set: **27 suites, 333 labelled steps** with severity tiers, including two blind held-out sets written without reading the code. 323 / 333 pass, 0 leaks. One blocker-tier step fails with no leak (the public half of a mixed question is answered on the phone instead of searched). Blind testing found 3 leak paths (letters-only and mixed passwords); all 3 are fixed and are now permanent cases. See `evals/SCOREBOARD.md` and `docs/EVALS.md`.
-- The full suite also ran on the iPhone 15 itself (27 suites, 326 scripted steps, real cloud): **316 / 326, 0 leaks** (`docs/EVALS.md` §4).
+- Speed on the iPhone 15 (`evals/runs-phone/`): on-device answers median 0.92 s, p90 1.9 s; cloud answers median 2.1 s, p90 3.3 s, with a spoken "let me check online" first; Hindi dictation 0.12–0.3 s per clip. The model secret check adds about 0.9 s, only on turns with a secret word or a number.
+- Eval set: **28 suites, 345 labelled steps** with severity tiers, including two blind held-out sets written without reading the code. Latest Mac run: **337 / 345, blockers 142 / 142, 0 leaks** (`evals/SCOREBOARD.md`). The model secret check has its own suite (`evals/secret-model.json`, 18 / 18).
+- The full suite also ran on the iPhone 15 itself (28 suites, 338 scripted steps, real cloud): **329 / 338, blockers 142 / 142, 0 leaks** (`evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`, `docs/EVALS.md` §4).
 - Our call: ship to the demo; do not ship to customers until 0 leaks in about 3,000 real requests on more than one phone.
 
 ## Docs

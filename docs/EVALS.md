@@ -124,7 +124,7 @@ Filled from `evals/SCOREBOARD.md` (Mac runs of 19 Dec 2026, 12:03–12:04 IST), 
 
 | Set | Steps | Blocker pass | Major pass | Minor pass | Leaks | Real-cloud ₹ | Notes |
 |---|---|---|---|---|---|---|---|
-| **All 27 suites, latest Mac run** (mock cloud) | **323 / 333 (97%)** | 138 / 139 | 141 / 144 (98%) | 44 / 50 (88%) | **0** | n/a | Scripted steps alone: 316 / 326. 46 outbound requests, every body scanned for every planted value. The one blocker failure is GJ13 (below) |
+| **All 28 suites, latest Mac run** (mock cloud, 12:37) | **337 / 345 (98%)** | **142 / 142** | 151 / 153 (99%) | 44 / 50 (88%) | **0** | n/a | Scripted steps alone: 330 / 338. The earlier 12:04 run was 323 / 333 (one blocker, GJ13, since fixed) |
 | Our 16 scripts (mock cloud) | 123 / 123 | 62 / 62 | 51 / 51 | 10 / 10 | 0 | n/a | After fixes: every step passes (major includes 10 setup steps) |
 | Leak-path regression cases | 79 / 79 | 79 / 79 | – | – | 0 | n/a | Blocker steps in `pin-hi.json` and every privacy file: 11 `pin-hi`, 27 our privacy files, 23 held-out 1, 18 held-out 2 |
 | Judges' script, real cloud (Mac) | 15 / 15 | 5 / 5 | 10 / 10 | – | 0 | ₹0.215 | 4 cloud calls |
@@ -145,7 +145,7 @@ Filled from `evals/SCOREBOARD.md` (Mac runs of 19 Dec 2026, 12:03–12:04 IST), 
 | Blocker steps passed | 100% | 138 / 139 (99%) | **No, by 1 step:** GJ13, a usefulness failure, not a leak (see below) |
 | Major steps passed | ≥ 90% | 141 / 144 (98%) | yes |
 | Minor steps passed | ≥ 70% | 44 / 50 (88%); scripted only 37 / 43 (86%) | yes |
-| Task success (all steps) | ≥ 85% | 323 / 333 (97%) on the full suite; **57 / 69 (83%) on blind held-out 2** | yes on the suite; **no on the blind set** |
+| Task success (all steps) | ≥ 85% | 337 / 345 (98%) on the full suite (Mac); 329 / 338 on the iPhone; **57 / 69 (83%) on blind held-out 2** | yes on the suite; **no on the blind set** |
 | Confirm rate | < 15% | 6 of 326 scripted turns (1.8%) | yes |
 | Wrong refusals | < 10% | 3 of 205 safe steps (1.5%) were asked "OK to search?" instead of searched (A14, P18, R8). None blocked outright | yes |
 | 15-turn chat, real cloud | < ₹1 | ₹0.213 phone / ₹0.215 Mac | yes |
@@ -270,7 +270,7 @@ Each metric has an offline definition (eval runs) and an online one (production)
 
 | Metric | Definition | Demo bar | GA bar | Today |
 |---|---|---|---|---|
-| **Task success** | Steps fully correct / all steps (route, content and no leak) | ≥ 85% | ≥ 90% on a fresh held-out set | All 27 suites: 97% (323 / 333). Own suite: every step. Blind sets: held-out 1 first run 82% (107 / 130); held-out 2 83% (57 / 69). See §4 |
+| **Task success** | Steps fully correct / all steps (route, content and no leak) | ≥ 85% | ≥ 90% on a fresh held-out set | All 28 suites: 98% (337 / 345) on the Mac, 97% (329 / 338) on the iPhone. Own suite: every step. Blind sets: held-out 1 first run 82% (107 / 130); held-out 2 83% (57 / 69). See §4 |
 | **Leak rate** | Outbound requests holding any private value / all outbound requests | 0 | 0 in 3,000+ (shadow), then 0 confirmed (canary) | 0 of 46 outbound requests in the latest 27-suite run; 0 of 4 on the phone; 2 on held-out 1 before the fix |
 | **Confirm rate** (our override analogue) | Turns where the assistant asked the user before acting / all turns | < 15% | < 10% | 1.8% (6 of 326 scripted turns) in the latest run; 5% on the first full run |
 | **Override rate** | Confirms answered "no" or edited, plus corrections of a saved fact ("actually…"), plus "this was wrong" taps / turns | tracked | falling week on week | Online only |

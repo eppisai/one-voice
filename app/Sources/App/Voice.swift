@@ -309,8 +309,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         }
         let hi = best("hi-IN"), en = best("en-IN")
         let hindi = hi ?? en ?? AVSpeechSynthesisVoice(language: "hi-IN")
-        var latin = hindi
-        if let en, en.quality.rawValue > (hi?.quality.rawValue ?? 0) { latin = en }
+        let latin = hindi   // one personality: the same voice reads Hindi, Hinglish and English (pinned for the demo)
+        _ = en
         let installed: [[String: Any]] = all
             .filter { $0.language == "hi-IN" || $0.language.hasPrefix("en-") }
             .sorted { ($0.language, -$0.quality.rawValue, $0.name) < ($1.language, -$1.quality.rawValue, $1.name) }
