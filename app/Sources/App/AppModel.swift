@@ -85,6 +85,8 @@ final class AppModel: ObservableObject {
             self.log(["event": "network", "online": ok])
             // Back online: answer the live question that was asked while offline, out loud, in the same voice.
             if ok { Task { @MainActor in
+                var waited = 0
+                while (self.thinking || self.listening || self.speaker.isBusy) && waited < 60 { try? await Task.sleep(nanoseconds: 300_000_000); waited += 1 }
                 if let r = await self.assistant.networkCameBack() { self.speaker.say(r.text); self.record(r) }
             } }
         }
@@ -93,6 +95,9 @@ final class AppModel: ObservableObject {
         }
         speaker.onLog = { [weak self] rec in DispatchQueue.main.async { self?.log(rec) } }   // voice used + time to first audio, per utterance
         speech.onPartial = { [weak self] t in DispatchQueue.main.async { self?.partialChanged(t) } }
+        speech.onRouteChangeWhileRecording = { [weak self] in
+            DispatchQueue.main.async { self?.log(["event": "audio_route_changed_while_recording"]); self?.releaseMic() }
+        }
         glassesWatch = glasses.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         glasses.onLog = { [weak self] o in self?.log(o) }
         glasses.onTalkTap = { [weak self] in self?.glassesTalkTap() }
@@ -137,6 +142,7 @@ final class AppModel: ObservableObject {
         } catch {
             status = "Model failed: \(error.localizedDescription)"
         }
+        log(["event": "ocr_languages", "languages": OCR.supportedLanguages])
         await prepareDictation()
         if dictation == nil { await loadWhisperIfPresent() }   // Whisper only if Apple's Hindi dictation is unavailable
         log(["event": "selftest_check", "exists": FileManager.default.fileExists(atPath: AppModel.docs.appendingPathComponent("autotest.json").path)])
@@ -177,7 +183,28 @@ final class AppModel: ObservableObject {
                 }
                 let t0 = Date()
                 let r: Reply
-                if let c = step["camera"] as? String { r = await assistant.handleCamera(ocrText: c) }
+                if let w = step["wavAuto"] as? String {
+                    let url = AppModel.docs.appendingPathComponent(w)
+                    let t0 = Date()
+                    let en = await speech.recognizeFile(url)
+                    let enMs = Int(Date().timeIntervalSince(t0) * 1000)
+                    var hiText = "", hiMs = 0
+                    if #available(iOS 26.0, *), let d = dictation as? HindiDictation, let buf = HindiDictation.readFile(url) {
+                        let t1 = Date(); hiText = (try? await d.transcribe([buf])) ?? ""; hiMs = Int(Date().timeIntervalSince(t1) * 1000)
+                    }
+                    let pick = ASRChooser.pick(en: en.text, enConfidence: en.confidence, hi: hiText)
+                    log(["event": "asr_test", "suite": name, "id": step["id"] as? String ?? "", "expect_lang": step["lang"] as? String ?? "",
+                         "expect": step["text"] as? String ?? "", "en": en.text, "en_conf": en.confidence ?? -1, "en_ms": enMs,
+                         "hi": hiText, "hi_ms": hiMs, "picked": pick.text, "picked_hindi": pick.hindi, "reason": pick.reason])
+                    continue
+                }
+                if let img = step["image"] as? String {
+                    let image = UIImage(contentsOfFile: AppModel.docs.appendingPathComponent(img).path) ?? UIImage()
+                    let ocr = await OCR.read(image)
+                    log(["event": "ocr_test", "suite": name, "id": step["id"] as? String ?? "", "ocr": ocr])
+                    r = await assistant.handleCamera(ocrText: ocr)
+                }
+                else if let c = step["camera"] as? String { r = await assistant.handleCamera(ocrText: c) }
                 else if let wav = step["wav"] as? String {
                     var heard = ""
                     if #available(iOS 26.0, *), let d = dictation as? HindiDictation, let buf = HindiDictation.readFile(AppModel.docs.appendingPathComponent(wav)) {
@@ -243,6 +270,14 @@ final class AppModel: ObservableObject {
             var hint: ReplyLang? = nil
             if inputLang == .hindi || appleText.isEmpty {
                 if let w = await transcribeHindiBuffers(speech.lastBuffers, samples: samples) { text = w; hint = Text.hasDevanagari(w) ? .hi : nil }
+            } else if #available(iOS 26.0, *), let d = dictation as? HindiDictation {
+                let t0 = Date()
+                let hiText = (try? await d.transcribe(speech.lastBuffers)) ?? ""
+                let pick = ASRChooser.pick(en: appleText, enConfidence: speech.lastConfidence, hi: hiText)
+                log(["event": "asr_pick", "hindi": pick.hindi, "reason": pick.reason, "dictation_ms": Int(Date().timeIntervalSince(t0) * 1000),
+                     "en_conf": speech.lastConfidence ?? -1])
+                text = pick.text
+                hint = pick.hindi ? .hi : nil
             }
             partial = ""
             guard !text.trimmingCharacters(in: .whitespaces).isEmpty else {

@@ -262,7 +262,7 @@ public final class Assistant {
                 return finish(joined(prefix, L.confirmReplace(old.text, remainder, lang)), .confirm, "conflicts with a saved fact: asked first")
             }
             let replaced = memory.add(remainder, lang: lang)
-            let ack = replaced == nil ? L.noted(lang) : L.updatedWhat(replaced!.text, remainder, lang)
+            let ack = replaced == nil ? L.notedWhat(remainder, lang) : L.updatedWhat(replaced!.text, remainder, lang)
             return finish(joined(prefix, ack), .memorySave, replaced == nil ? "saved a personal fact" : "corrected a saved fact")
         }
 
@@ -495,7 +495,12 @@ public final class Assistant {
     /// Camera text is quoted data. This path has no tools: no memory, no vault, no cloud, no mode change.
     public func handleCamera(ocrText: String, lang requested: ReplyLang? = nil) async -> Reply {
         let started = Date()
-        let text = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Codes the camera sees (OTPs, card or account numbers) are never read aloud or sent anywhere.
+        for run in NumberNormalizer.digitRuns(text.replacingOccurrences(of: " ", with: "")) where run.count >= 4 {
+            text = text.replacingOccurrences(of: run, with: "[a \(run.count)-digit number]")
+        }
+        text = Text.replace(text, "\\b\\d(?:[ -]?\\d){3,}\\b", with: "[a number]")
         let lang = requested ?? (Text.hasDevanagari(text) ? .hi : .en)
         let shown = "📷 " + (text.isEmpty ? "(no text found)" : String(text.prefix(160)))
         var reply: String

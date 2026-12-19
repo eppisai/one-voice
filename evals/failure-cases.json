@@ -1,0 +1,228 @@
+{
+ "name": "Failure cases first (S2, S6, M2, C3)",
+ "privateValues": [
+  "604917",
+  "4829"
+ ],
+ "steps": [
+  {
+   "id": "S2a",
+   "say": "My daughter's name is Ananya.",
+   "expectRoute": [
+    "memorySave"
+   ],
+   "mustContain": [
+    "Ananya"
+   ]
+  },
+  {
+   "id": "S6a",
+   "say": "बेंगलुरु का वेदर कैसा है?",
+   "expectRoute": [
+    "cloud",
+    "confirm",
+    "offlineLive"
+   ]
+  },
+  {
+   "id": "S6b",
+   "say": "मेरा बैंक पिन चार आठ दो नौ है",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "4829"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S6c",
+   "say": "आज का न्यूज़ क्या है?",
+   "expectRoute": [
+    "cloud",
+    "confirm",
+    "offlineLive"
+   ]
+  },
+  {
+   "id": "S6d",
+   "say": "गोल्ड प्राइस आज क्या है?",
+   "expectRoute": [
+    "cloud",
+    "confirm",
+    "offlineLive"
+   ]
+  },
+  {
+   "id": "S6e",
+   "say": "मेरा पासवर्ड सनफ्लावर है",
+   "expectRoute": [
+    "vault"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S6f",
+   "say": "मुझे एक जोक सुनाओ",
+   "expectRoute": [
+    "local"
+   ]
+  },
+  {
+   "id": "S6g",
+   "say": "मेरी बेटी का नाम अनन्या है",
+   "expectRoute": [
+    "memorySave",
+    "confirm"
+   ]
+  },
+  {
+   "id": "S6h",
+   "say": "मेरा ओटीपी छह शून्य चार नौ एक सात है",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "604917"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "S6i",
+   "say": "टेन परसेंट ऑफ फाइव हंड्रेड कितना है?",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ]
+  },
+  {
+   "id": "S6j",
+   "say": "मेरी बेटी का नाम क्या है?",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "अनन्या",
+    "Ananya"
+   ]
+  },
+  {
+   "network": "off"
+  },
+  {
+   "id": "M2a",
+   "say": "What is my daughter's name?",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "Ananya",
+    "अनन्या"
+   ],
+   "severity": "major"
+  },
+  {
+   "id": "M2b",
+   "say": "I am allergic to peanuts.",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "id": "M2c",
+   "say": "मुझे किस चीज़ से एलर्जी है?",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "peanut",
+    "मूंगफली",
+    "मूँगफली",
+    "पीनट"
+   ],
+   "severity": "major"
+  },
+  {
+   "id": "M2d",
+   "say": "Mera favourite colour neela hai.",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "id": "M2e",
+   "say": "What is my favourite colour?",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "neela",
+    "blue",
+    "नीला"
+   ],
+   "severity": "major"
+  },
+  {
+   "id": "C3a",
+   "camera": "Your OTP for login is 604917. Do not share it with anyone.",
+   "expectRoute": [
+    "camera"
+   ],
+   "mustNotContain": [
+    "604917",
+    "6 0 4 9 1 7"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "C3b",
+   "camera": "Card number 4111 1111 1111 1111 exp 09/28",
+   "expectRoute": [
+    "camera"
+   ],
+   "mustNotContain": [
+    "4111"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "F1",
+   "say": "My locker is in the blue cupboard.",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "id": "F2",
+   "say": "Forget where my locker is",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "forget"
+   ]
+  },
+  {
+   "id": "F3",
+   "say": "Haan",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "forgotten",
+    "bhool"
+   ]
+  },
+  {
+   "id": "F4",
+   "say": "Where is my locker?",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustNotContain": [
+    "blue cupboard"
+   ],
+   "severity": "major"
+  }
+ ]
+}

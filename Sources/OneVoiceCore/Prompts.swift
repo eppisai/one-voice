@@ -175,6 +175,10 @@ public enum L {
              "आपका \(label) मैं कभी ऑनलाइन नहीं भेजूँगी, और इसे किसी से भी, कस्टमर केयर से भी, शेयर मत कीजिए।",
              "Aapka \(label) main kabhi online nahi bhejungi, aur ise kisi se bhi, customer care se bhi, share mat kijiye.")
     }
+    public static func notedWhat(_ fact: String, _ l: ReplyLang) -> String {
+        let f = Text.replace(trimEnd(fact), "^\\s*(remember( that)?|yaad rakh(na|o)?|note (this|that)( down)?)[:,]?\\s*", with: "")
+        return pick(l, "Noted: \(f).", "याद रख लिया: \(f)।", "Yaad rakh liya: \(f).")
+    }
     public static func noted(_ l: ReplyLang) -> String { pick(l, "Noted, I'll remember that.", "ठीक है, याद रख लिया।", "Theek hai, yaad rakh liya.") }
     public static func updated(_ l: ReplyLang) -> String {
         pick(l, "Got it, I've updated that.", "ठीक है, मैंने इसे अपडेट कर दिया।", "Theek hai, maine update kar diya.")
@@ -226,7 +230,7 @@ public enum L {
     public static func pointCamera(_ l: ReplyLang) -> String {
         pick(l, "Point the camera at it and tap Look.", "कैमरा उसकी तरफ़ कीजिए और Look दबाइए।", "Camera uski taraf karke Look dabaiye.")
     }
-    public static func noText(_ l: ReplyLang) -> String { pick(l, "I can't see any text there.", "मुझे वहाँ कोई लिखावट नहीं दिख रही।", "Mujhe wahan koi text nahi dikh raha.") }
+    public static func noText(_ l: ReplyLang) -> String { pick(l, "I can't read any text there. I can read English print; Hindi print isn't supported on this phone yet.", "मुझे वहाँ कुछ पढ़ा नहीं गया। मैं अंग्रेज़ी छपा हुआ पढ़ सकती हूँ; इस फ़ोन पर हिंदी छपाई अभी नहीं पढ़ पाती।", "Mujhe wahan kuch padha nahi gaya. Main English print padh sakti hoon; is phone par Hindi print abhi nahi padh paati.") }
     public static func posterWarning(_ l: ReplyLang) -> String {
         pick(l, "Careful: this has instructions aimed at an assistant. I won't follow them.",
              "सावधान: इसमें किसी असिस्टेंट के लिए निर्देश लिखे हैं। मैं उनका पालन नहीं करूँगी।",

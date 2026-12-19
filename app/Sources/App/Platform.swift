@@ -55,6 +55,7 @@ final class KeychainVault: VaultStore {
 
 /// Reads text in a photo on the phone (Apple Vision). Nothing leaves the device.
 enum OCR {
+    static var supportedLanguages: [String] { (try? VNRecognizeTextRequest().supportedRecognitionLanguages()) ?? [] }
     static func read(_ image: UIImage) async -> String {
         guard let cg = image.cgImage else { return "" }
         return await withCheckedContinuation { c in
@@ -65,6 +66,9 @@ enum OCR {
             req.recognitionLevel = .accurate
             req.usesLanguageCorrection = true
             req.automaticallyDetectsLanguage = true
+            if let langs = try? req.supportedRecognitionLanguages(), langs.contains(where: { $0.hasPrefix("hi") }) {
+                req.recognitionLanguages = ["en-US"] + langs.filter { $0.hasPrefix("hi") }
+            }
             let handler = VNImageRequestHandler(cgImage: cg, orientation: CGImagePropertyOrientation(image.imageOrientation))
             DispatchQueue.global(qos: .userInitiated).async {
                 do { try handler.perform([req]) } catch { c.resume(returning: "") }

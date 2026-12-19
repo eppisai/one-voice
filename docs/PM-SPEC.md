@@ -301,19 +301,19 @@ The cloud client adds a fixed system instruction ("Answer in at most two short s
 
 Honest limits: in the demo build the phone calls Serper and Gemini directly, so the providers see the phone's IP address and the API keys are compiled into the app. The AWS relay (`relay/`: one Lambda, standard-library Python, keys in its environment, its own guard, no query logging) fixes both; it is written and passes `relay/test_local.py`, and is not yet deployed or wired into the app. The relay and the model still see the one-line question: the claim is "no saved fact or secret leaves the phone", never "nothing leaves". The demo uses a paid model tier, because the free tier's terms allow the provider to use the data to improve products [S: provider pricing page, 19 Dec 2026].
 
-### 2.6 Memory policy
+### 2.6 Memory policy (as built)
 
 | Topic | Policy |
 |---|---|
-| What is stored | Facts as `{subject, attribute, value, said_at, source_turn, superseded_by}`. Example: `{sister, name, Riya}` |
-| When it is saved | Explicit request ("remember", "yaad rakhna", "note kar lo"), or a first-person statement of fact ("my X is Y", "mera X Y hai"). The assistant says "Noted" so a wrong save is heard |
-| What is never saved | P0 secrets (they go to the vault), questions, camera text, cloud answers |
-| Recall | Retrieval is deterministic (subject and attribute match, then text match). The model receives only the hits |
-| No invention | If there is no hit, the reply is the fixed sentence "I don't know. You haven't told me that." (`L.dontKnow`). The output check (`Assistant.groundedOrFallback`) rejects any name or number in a memory answer that is not in the hits, and falls back to the stored fact read out by template |
-| Correction | "Actually my sister's name is Priya": the old value is marked superseded, the new one saved, and the assistant says "Updated: sister's name is Priya, not Riya" |
-| Conflict | A new value for an existing attribute without a correction word ("actually", "nahi", "galat"): ask "You told me Riya earlier. Change it to Priya?" |
-| Forget | "Forget my sister's name": confirm, then delete. "Forget everything": one confirm that says "This can't be undone" (the plan said two confirms; the build asks once, with an explicit warning) |
-| Within a conversation | Recent turns stay in the on-device context; they are never sent to the cloud |
+| What is stored | Each fact is the user's own sentence, cleaned (greeting and "remember" removed), as `{id, text, savedAt, superseded, lang}` in `Documents/memory.json`. No model extracts fields, so nothing can be mis-parsed; concepts and English/Hinglish/Hindi synonyms are worked out at recall time (`MemoryStore.recall`) |
+| Storage | On the phone only, excluded from iCloud backup, written with complete file protection (encrypted while the phone is locked) |
+| When it is saved | Explicit request ("remember", "yaad rakhna", "note kar lo") or a first-person fact of 3+ words ("my…", "mera…", "मैं…", "I take…"). The reply reads the fact back ("Noted: your daughter's name is Ananya"), so a misheard word is caught at once |
+| What is never saved | Secrets (they go to the keychain vault), questions and requests, camera text, cloud answers |
+| Recall | Rule-based: concept words with synonyms across English, Hinglish and Hindi; facts about someone else are rejected; a named saved person routes to memory. If nothing matches a clearly personal question, the model sees recent facts in the other script and must answer only from them; an answer that uses a name or number not in the facts is replaced |
+| No invention | No match: "I don't know. You haven't told me that." |
+| Correction | "Actually…/galat…" replaces the closest earlier fact and says what changed; a different name for the same person, or a new "my name is…", asks first |
+| Forget | "Forget …" asks first, then **deletes** the matching facts from the file (verified on the phone: the text is gone from `memory.json`). "Forget everything" asks once, then clears memory |
+| Within a conversation | Recent turns stay on the phone; they are never sent to the cloud |
 
 ### 2.7 Camera-injection policy
 

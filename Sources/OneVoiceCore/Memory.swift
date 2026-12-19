@@ -26,8 +26,9 @@ public final class MemoryStore {
 
     public func clear() { facts = []; persist() }
 
+    /// Forget really deletes: the facts are removed from the file, not just hidden.
     public func forget(_ ids: [UUID]) {
-        for i in facts.indices where ids.contains(facts[i].id) { facts[i].superseded = true }
+        facts.removeAll { ids.contains($0.id) }
         persist()
     }
 
@@ -83,7 +84,11 @@ public final class MemoryStore {
 
     private func persist() {
         guard let url, let data = try? JSONEncoder().encode(facts) else { return }
+        #if os(iOS)
+        try? data.write(to: url, options: [.atomic, .completeFileProtection])   // encrypted while the phone is locked
+        #else
         try? data.write(to: url, options: [.atomic])
+        #endif
         var u = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true      // never copied to iCloud backup

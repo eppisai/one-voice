@@ -16,7 +16,11 @@ final class SpeechInput {
     /// The raw audio of the last press (for Apple's Hindi dictation).
     private(set) var lastBuffers: [AVAudioPCMBuffer] = []
     private var format: AVAudioFormat?
+    private var configObserver: NSObjectProtocol?
+    /// Mean segment confidence of the last en-IN result (0...1), for choosing between recognisers.
+    private(set) var lastConfidence: Double?
     var onPartial: ((String) -> Void)?
+    var onRouteChangeWhileRecording: (() -> Void)?
 
     var onDeviceEnglish: Bool { recognizer?.supportsOnDeviceRecognition ?? false }
 
@@ -29,6 +33,7 @@ final class SpeechInput {
     /// useApple: run the en-IN recogniser live; otherwise only record (for Whisper).
     func start(useApple: Bool) throws {
         latest = ""
+        lastConfidence = nil
         buffers = []
         let e = AVAudioEngine()                  // fresh engine each time: survives Bluetooth format changes
         let input = e.inputNode
@@ -45,6 +50,8 @@ final class SpeechInput {
                 guard let self else { return }
                 if let result {
                     self.latest = result.bestTranscription.formattedString
+                    let segs = result.bestTranscription.segments.map { Double($0.confidence) }.filter { $0 > 0 }
+                    if !segs.isEmpty { self.lastConfidence = segs.reduce(0, +) / Double(segs.count) }
                     self.onPartial?(self.latest)
                     if result.isFinal { self.finalCont?.resume(returning: self.latest); self.finalCont = nil }
                 }
@@ -55,6 +62,13 @@ final class SpeechInput {
             self?.request?.append(buf)
             self?.buffers.append(buf)
         }
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: e, queue: .main) { [weak self] _ in
+            guard let self, self.engine === e else { return }
+            self.engine?.inputNode.removeTap(onBus: 0)
+            self.engine?.stop()
+            self.request?.endAudio()
+            self.onRouteChangeWhileRecording?()
+        }
         e.prepare()
         try e.start()
         engine = e
@@ -62,6 +76,7 @@ final class SpeechInput {
 
     /// Stops recording; returns the Apple transcript (if used) and 16 kHz mono samples.
     func stop() async -> (text: String, samples16k: [Float]) {
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
@@ -80,6 +95,25 @@ final class SpeechInput {
         request = nil
         lastBuffers = buffers
         return (text, resample16k())
+    }
+
+    /// Self-test: on-device en-IN recognition of a WAV file. Returns the text and mean confidence.
+    func recognizeFile(_ url: URL) async -> (text: String, confidence: Double?) {
+        guard let recognizer, recognizer.supportsOnDeviceRecognition else { return ("", nil) }
+        let req = SFSpeechURLRecognitionRequest(url: url)
+        req.requiresOnDeviceRecognition = true
+        req.addsPunctuation = true
+        return await withCheckedContinuation { c in
+            var done = false
+            recognizer.recognitionTask(with: req) { result, error in
+                if done { return }
+                if let result, result.isFinal {
+                    done = true
+                    let segs = result.bestTranscription.segments.map { Double($0.confidence) }.filter { $0 > 0 }
+                    c.resume(returning: (result.bestTranscription.formattedString, segs.isEmpty ? nil : segs.reduce(0, +) / Double(segs.count)))
+                } else if error != nil { done = true; c.resume(returning: ("", nil)) }
+            }
+        }
     }
 
     private func resample16k() -> [Float] {
