@@ -328,9 +328,14 @@ public final class MemoryStore {
     /// ("What do you know about Meher?") must go through subject retrieval.
     static func isOverview(_ text: String) -> Bool {
         let question = Text.words(stripDiscourse(text)).joined(separator: " ")
+        // Read back saved facts word for word: a model summary mixed people up ("your name is Ishita").
+        guard Text.words(question).count <= 14 else { return false }
         return Text.matches(question, "^(what (all )?do you (know|remember) about me|"
-            + "mere (baare|bare) (mein|me) kya (kya )?(jaanti|jaante|janti|jante) (ho|hain)|"
-            + "मेरे बारे में (तुम |आप )?क्या (क्या )?(जानती|जानते) (हो|हैं))$")
+            + "mere (baare|bare) (mein|me) kya (kya )?(jaanti|jaante|janti|jante) (ho|hain))$")
+            || Text.matches(question, "\\b(what (all )?(do )?you (know|remember) about me|(tell me )?(everything|all|whatever) (that )?you (know|remember) about me|what all you know about me)\\b"
+            + "|\\bmere (baare|bare|bareme|baareme) ?(mein|me|main|mai)? (tum |aap |tumhe |aapko )?(kya|kya kya|kitna) (kya )?(jaant\\w*|jant\\w*|pata|maloom|malum|yaad)\\b"
+            + "|मेरे बारे में (तुम |आप |तुम्हें |आपको )?(क्या|कितना) (क्या )?(जानत|पता|मालूम|याद)")
+            && !Text.matches(question, "\\b(pin|otp|password|passcode)\\b")
     }
 
     /// Include an introduction or relationship even after many unrelated saves.
