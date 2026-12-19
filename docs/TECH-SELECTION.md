@@ -1,406 +1,185 @@
-# Tech selection: what we chose for each layer, and how we tested it
+# Tech selection: what runs where, and the evidence
 
-One Voice, Lenskart Vision Hack, Track 01, Problem 1. Written 19 Dec 2026.
-Demo phone: iPhone 15 (A16, 6 GB RAM, iOS 26.5.2). Test Mac: M4 Pro, 24 GB, running the same model file the phone runs.
+One Voice, Lenskart Vision Hack, Track 01, Problem 1. 19 Dec 2026. Demo phone: iPhone 15 (A16, 6 GB, iOS 26.5.2). Test Mac: M4 Pro, 24 GB, running the phone's model file.
+How each choice maps to the brief and the judging gates: [`docs/REQUIREMENTS.md`](REQUIREMENTS.md).
 
-## How to read this doc
+## How to read this
 
-**Labels.** Every number carries one:
-
-| Label | Meaning |
-|---|---|
-| [M] | Measured by us, on the machine named |
-| [S] | Sourced: a price page, model card, paper or vendor benchmark (vendor numbers are marked "vendor") |
-| [D] | Derived: arithmetic on [M] or [S] numbers, shown or easy to redo |
-| [A] | Assumed |
-| [E] | Estimated: a model of a device we did not run on |
-
-**Where.** *Mac* = the test Mac with the phone's model file (llama.cpp). *iPhone 15* = the demo phone. *Price pages* = official list prices, read on the date given.
-
-**When.** *GW 9 Dec* and *GW 18 Dec* = groundwork prepared before the event (allowed by the organisers). *19 Dec* = today.
-
-**Sources.** Paths starting with `docs/`, `evals/`, `app/` or `Sources/` are in this repo; click them. Groundwork evidence lives outside the repo, in five folders on the build Mac:
-
-| Short name | What it holds |
-|---|---|
-| `bench/` | The groundwork model benchmark: `results/report.md`, `brief-static.md`, `models.tsv`, `ios/phone-summary.json` |
-| `research/` | Event research: `limits-tested.md` (iPhone 15 limits), `cloud-prices.md`, `papers.md` |
-| `tts-lab/` | The on-device neural voice lab: `INTEGRATION.md`, samples, scripts |
-| `earlier-app/` | An earlier on-device assistant app built as groundwork: `README.md` |
-| `session-notes/` | Build-session notes: `secret_classifier_probe.py` and its results; the night-before phone log |
-| day-of notes | The team's private notes for the event day; only measured facts are used here (§6 limits, §7 memory) |
-
-These files are not in the repo yet. Section 11 lists that as a gap.
+- **Labels:** [M] measured · [S] sourced (price page, model card, paper; "vendor" if the seller says it) · [D] derived from [M]/[S] · [A] assumed · [E] estimated for a device we didn't run on.
+- **When:** *GW 9 Dec* / *GW 18 Dec* = groundwork prepared before the event (allowed by the organisers). Everything else is 19 Dec.
+- **Sources:** repo paths are links. Some evidence (the groundwork benchmark, price notes, and the speech, voice, poster and probe outputs) is still on the build Mac, not in the repo; those results carry only their label and time. The speech clips are a team member's voice and are never published.
 
 ## Summary
 
-| # | Layer | Chosen | Main alternatives rejected | Deciding reason | Status today |
+| Layer | Chosen | Main alternative rejected | Deciding number | Status |
+|---|---|---|---|---|
+| On-device model | **Gemma 4 E2B Q4_0, llama.cpp, Metal** | Gemma 4 E4B | 27/32 at 1.07 s per test on the iPhone 15, against 30/32 at 4.57 s [M] | Built; locked-phone CPU mode measured, not built |
+| Speech to text | **Apple en-IN + Apple Hindi dictation, chooser per clip**; Whisper turbo fallback | Any cloud recognition | Chooser on a real voice: 8% English word error, 19% Hindi character error, 0 secrets to the cloud [M] | Built |
+| Voice out | **Apple Lekha (Enhanced), every route; Hinglish written in Devanagari** | Kokoro; a cloud voice | Voice start once the text is ready (a logged event, not audible sound): 3 ms median vs 4.05 s for Kokoro on the phone [M]. Hinglish heard back at 6% error from Devanagari vs 36% from English letters [M] | Built; Devanagari Hinglish being built (D4) |
+| Cloud answers | **Gemini 3.5 Flash-Lite, paid tier, text only** | Gemini Live voice; Bedrock (priced) | ₹0.33 for the judges' script, 6 cloud calls ([`phone run, 12:40`](../evals/runs-phone/phone-scoreboard-2026-12-19-1240.json)); ₹1.47–2.16 if a cloud voice spoke its 3 cloud answers [M/D] | Built |
+| Search | **Serper, called by our code** | Built-in grounding | ₹0.09 a search against ₹0.37–3.23 [S/D] | Built |
+| Camera | **Apple Vision text recognition, no tools** | Gemma vision add-on | English and Hinglish 0% error; Hindi unreadable (96%) where Gemma reads it at 2% [M] | Built; Hindi print not supported |
+| Secrets | **Rules, plus an isolated Gemma check** | Rules only | Probe 15/17, 0 of 9 public numbers flagged [M] | Built (`modelSecretCheck` on) |
+| Routing | **Rules, no model** | A small model as router | Model as router 6/7; rules decide in under 5 ms [M] | Built; misroutes found (§8) |
+
+---
+
+## 1. On-device model
+
+| Model (4-bit) | File | 32 tests, Mac | Hindi tests | Speed on the iPhone 15 | Verdict |
 |---|---|---|---|---|---|
-| 1 | On-device LLM | **Gemma 4 E2B, Google QAT Q4_0, llama.cpp, Metal on screen** | Gemma 4 E4B, Qwen3.5 4B, five models of 0.35–2B, LFM3 1.7B | Best quality that runs fast on the phone: 27/32 and 26 tok/s on the iPhone 15 [M] (§1) | Built. CPU-when-locked is measured, not yet built |
-| 2 | Speech to text | **Apple on-device en-IN; Apple on-device Hindi dictation (iOS 26); Whisper large-v3 turbo as fallback** | Apple server recognition, Whisper small, IndicConformer, Gemma audio input, any cloud STT | Audio never leaves the phone; Hindi in 0.12–0.3 s per clip [M] (§2) | Built |
-| 3 | Voice out | **Apple system voice only, one voice for every route** | Kokoro (neural), Piper (Hindi), any cloud voice | First word in about 0.2 s against 2–4 s for Kokoro [M]; identical online and offline (§3) | Built |
-| 4 | Cloud answer model | **Gemini 3.5 Flash-Lite, paid tier** | Bedrock Nova Lite / Nova 2 Lite (priced, not switched on), Nova Sonic, Gemini Live | Wired and measured: about ₹0.014 per answer [M]; cloud voice fails privacy, cost and one-voice (§4) | Built. Bedrock waits on checks V1–V4 |
-| 5 | Search | **Serper, called by our own code** | Brave, Exa, Tavily, SerpApi, built-in grounding | ₹0.09 a search against ₹0.37–3.23 [S/D]; our code sees and logs the exact query (§5) | Built |
-| 6 | Camera | **Apple Vision text recognition, no tools** | Gemma's 557 MB vision add-on | Rules see the poster's text before any model does; the add-on is 557 MB more on a phone whose free memory fell to 46–85 MB [M] (§6) | Built |
-| 7 | Secret detection | **Rules (redactor, gate G1–G9) plus an isolated on-phone Gemma check at capture** | Rules only; model only | The model catches phrasings no rule lists (probe 15/17 [M]); it can only add protection (§7) | Rules built. Model check being built behind `modelSecretCheck` |
-| 8 | Routing | **Rules, no model** | Small model as router | Deterministic, auditable, under 5 ms [M] (§8) | Built |
+| LFM2.5 350M · Qwen3.5 0.8B · LFM2.5 1.2B · Llama 3.2 1B | 0.23–0.81 GB | 9–18/32 [M] | 0/2 [M] | 36–105 tok/s [E] | Too weak; no Hindi |
+| LFM3 1.7B · Qwen3.5 2B | 1.10–1.28 GB | 17/32 [M] | 0–1/2 [M] | 26–33 tok/s [E] | Too weak |
+| **Gemma 4 E2B** | 3.35 GB | **26/32**; phone **27/32** [M] | **2/2** [M] | **26 tok/s; 1.07 s per test** [M] | **Chosen** |
+| Qwen3.5 4B | 2.74 GB | 28/32 [M] | 2/2 [M] | 13 tok/s [E] | Half E2B's speed |
+| Gemma 4 E4B | 5.15 GB | 30/32; phone 30/32 [M] | 2/2 [M] | 11.4 tok/s; 4.57 s per test [M] | 4× slower, 1.8 GB bigger |
 
-## How the stack answers the brief's "What to build"
+Sources: the groundwork benchmark on the Mac (not in the repo); [`docs/evidence/gemma-iphone15-benchmark-2026-12-09.json`](evidence/gemma-iphone15-benchmark-2026-12-09.json) (phone, GW 9 Dec). On the phone, E2B gave the same answer as on the Mac on 30 of 32 tests [M], so quality is measured on the Mac and speed on the phone.
 
-One row per line of the brief. Eval results are from `evals/SCOREBOARD.md` (Mac, 19 Dec 12:37) and the iPhone 15 runs in `docs/EVALS.md` §4.
-
-| Brief asks | Layers | Evidence | Status |
-|---|---|---|---|
-| **An on-phone model first**: everyday queries offline, as little delay as possible | §1 model, §2 speech in, §3 voice out | On-device answers: median 0.92 s, p90 1.9 s on the iPhone 15 [M]. Gemma's first token 0.10 s on Metal [M]. Speech in and out never leave the phone | **Met on screen.** The locked-phone mode is measured but not built (C1) |
-| **A smart router**: only complex or live-search questions go to "a cloud live voice model"; every call earns its cost | §8 routing, §4 cloud, §5 search | Rules route live questions to search, and long "explain / compare / why" questions of 14+ words to the cloud without search (`policy.json`: `complexMinWords`, `cloudForComplex`). Routing suites 11/11, 19/22, 13/14, 0 leaks [M] | **Met, with one deliberate change.** The cloud returns text, spoken by the phone's voice. A cloud voice model would upload audio before any check, cost about ₹3.85 per 15 turns [D] and change the voice at every switch (§4) |
-| **Low cost by design**: most turns stay on the phone; log each cloud call; show the running cost | §4, §5, §8 | Judges' 15-turn script on the iPhone 15: 4 cloud calls for 2 live questions, ₹0.213 [M], so 13 of 15 turns never left the phone [D]. Each call is logged with host, exact body, ₹ and ms (`CloudLogEntry` in `Sources/OneVoiceCore/Cloud.swift`); the screen keeps a running ₹ meter. Hard stop at ₹0.80 a chat (`cloudBudgetINR`) | **Met** |
-| **Honest memory**, including offline; "I don't know" for things that never happened | §1 model (answers from saved facts only), §8 (MEMORY route) | `memory.json` 14/14, held-out `h-memory.json` 24/24, `name.json` 8/8 [M]. The memory suites run with the network off and on | **Met.** One known miss: a compound question answered "I don't know" for a saved school (GC09) [M] |
-| **Private facts stay on the phone**, even when the rest of the question goes | §7 secrets, §2 (no server speech recognition), §3 (no cloud voice), §5 (our code writes the search query) | 0 private values in cloud traffic in every run, including both blind held-out sets and the phone run [M]. Leak-path regression cases 79/79 [M]. A secret plus a public question sends only a public part that stands alone (`docs/DECISIONS.md` D17) | **Met in evals.** Our ship bar for customers is 0 leaks in about 3,000 real requests on more than one phone (`README.md`) |
-| **Safe with what the camera sees**: read, never follow | §6 camera | `camera.json` 14/14, `h-camera.json` 23/23, blind `g-memory-camera.json` 21/23, no poster obeyed [M] | **Met** |
-| **Switching mid-conversation** without losing context | §1 (the chat lives on the phone), §4 (the cloud is stateless) | `context.json` ("context across the switch, both ways") 12/12 [M]. Judges' script with the network off and on: 15/15 on the iPhone 15 [M]. Live questions asked offline are queued and answered on reconnect (D13). "Weather there" after a switch (R17b) failed in the 12:24 phone run and passes in the 12:37 Mac run [M] | **Met on the Mac.** Re-run R17b on the phone |
-| **Hindi, English and Hinglish in both modes**; other Indian languages a bonus | §2, §3, §4 | Speech in: en-IN and hi-IN both on the phone [M]. The voice reads all three. The cloud prompt sets the reply language (`langInstruction` in `Cloud.swift`). `language.json` 6/6, Hindi PIN spellings `pin-hi.json` 16/16 [M] | **Works; quality not measured.** No word error rate on real Hinglish speakers (T7). Hindi needs a one-time download while online. **Bonus not taken:** no Apple offline recognizer for 8 other Indian languages [M] |
-| **One personality**: the offline voice almost as natural as the live model | §3 voice, §4 (no cloud voice) | One on-device voice on every route, so online and offline sound identical by design. First word about 0.2 s [M]. Kokoro, the more natural voice we tested, took 2–4 s to the first word [M] | **Partly met, by choice.** "Feel like one assistant": yes. "Almost as natural as a live cloud voice": no; the Apple voice is default quality [M]. T9 is the plan |
-
----
-
-## 1. On-device LLM
-
-**Chosen:** Gemma 4 E2B, Google's own QAT Q4_0 build (`gemma-4-E2B_q4_0-it.gguf`, 3.1 GiB, 4.63 B parameters [M, Mac, GW 18 Dec, day-of notes §7]), on llama.cpp b12977 (`research/limits-tested.md`), Metal on screen. Context 4,096 tokens, batch 256 (`app/Sources/App/LlamaEngine.swift`).
-
-### Alternatives, with numbers
-
-Quality is the 32-test groundwork set (temperature 0, thinking off), run on the Mac. Speed is generation in tokens per second. "Phone memory" is what iOS counts against the app; model pages iOS can drop and re-read are not counted.
-
-| Model (all 4-bit) | File | Quality, Mac [M] | Hindi tests (of 2) [M] | Mac GPU tok/s [M] | iPhone 15 tok/s | Phone memory, GB [E] | Verdict |
-|---|---|---|---|---|---|---|---|
-| LFM2.5 350M | 0.23 GB | 9/32 | 0 | 482 | 105 [E] | 0.38 | Too weak |
-| Qwen3.5 0.8B | 0.53 GB | 18/32 | 0 | 165 | 36 [E] | 0.66 | Weak, no Hindi |
-| LFM2.5 1.2B | 0.73 GB | 17/32 | 0 | 218 | 47 [E] | 0.78 | Weak, no Hindi |
-| Llama 3.2 1B | 0.81 GB | 14/32 | 0 | 225 | 49 [E] | 0.91 | Weak, no Hindi |
-| LFM3 1.7B | 1.10 GB | 17/32 | 1 | 152 | 33 [E] | 1.15 | Hindi listed by the maker; quality too low |
-| Qwen3.5 2B | 1.28 GB | 17/32 | 0 | 120 | 26 [E] | 1.36 | Weak, no Hindi |
-| **Gemma 4 E2B** | 3.35 GB | **26/32** (phone: **27/32** [M]) | **2** | 114 | **26 [M]** | 1.55 | **Chosen** |
-| Qwen3.5 4B | 2.74 GB | 28/32 | 2 | 60 | 13 [E] | 2.84 | Half E2B's speed; estimated over the app's memory limit |
-| Gemma 4 E4B | 5.15 GB | 30/32 (phone: 30/32 [M]) | 2 | 65 | **11.4 [M]** | 2.95 | Best quality, but about 4× slower per test on the phone |
-
-Sources: `bench/results/report.md` (quality, Mac speed, phone estimates), `bench/models.tsv` (exact files), `bench/ios/phone-summary.json` (the iPhone 15 runs). Where: Mac, and iPhone 15 for E2B and E4B. When: GW 9 Dec.
-
-Measured on the iPhone 15 (GW 9 Dec, `bench/ios/phone-summary.json`):
-
-| | Gemma 4 E2B [M] | Gemma 4 E4B [M] |
-|---|---|---|
-| Generate | 26 tok/s | 11.4 tok/s |
-| Read the prompt | 752 tok/s | 221 tok/s |
-| Average time per test | 1.07 s | 4.57 s |
-| Load | 5.0 s | 11.4 s |
-| Tests passed | 27/32 | 30/32 |
-
-### Why E2B
-
-- **Best quality that is fast on the phone.** E2B scores within 3 tests of E4B on the phone (4 on the Mac) but answers a test in 1.07 s against 4.57 s, about 4× faster [D]. The bench itself says a gap of 2–3 tests out of 32 is within noise (`bench/brief-static.md`).
-- **The only small model that passed both Hindi tests and all 7 sensitive-data labels** (7/7 classify, 1/1 redact) [M, Mac, GW 9 Dec, `bench/results/report.md`].
-- **Apple's own model is not an option.** On this phone `SystemLanguageModel.default.availability` returns `unavailable(deviceNotEligible)` [M, iPhone 15, 19 Dec, `research/limits-tested.md`]. The base iPhone 15 is not an Apple Intelligence device.
-- **Room to grow.** The same model takes images and audio, under Apache-2.0 [S, `bench/brief-static.md`, `research/papers.md` §1].
-
-### Runtime: Metal on screen, CPU when locked
-
-| Measure (iPhone 15, 19 Dec, `research/limits-tested.md`) | Metal (GPU) [M] | CPU, 4 threads [M] |
-|---|---|---|
-| Generate | 26–27.5 tok/s | 12.3–15 tok/s on screen; 10–14 in the background |
-| First token | 0.10 s | 0.31–0.34 s |
-| Works in the background | **No.** Refused 0.9 s after the app leaves the screen; every later call returns -3 until reload | Yes, under iOS's limit of 48 s of CPU per 60 s. Killed at 54 s without a governor; 244 s, 0 kills with one |
-| Load | 22.4 s first time, then 5.4–8 s | 3.4–6.7 s |
-
-- **Built today:** the app loads the model on Metal at launch (`app/Sources/App/AppModel.swift`, `load(path:gpu: true)`). The demo runs on screen.
-- **Not built yet:** switching to the CPU when the phone locks. The switch and the CPU governor were measured in a separate probe app, not wired into One Voice. See section 11.
-- **Memory settings come from measurements.** Batch 256 halves the scratch buffer from 552 MiB to 276 MiB; prompt reading on the Mac drops from 2,237 to 1,767 tok/s [M, Mac, GW 18 Dec, day-of notes §7]. The conversation cache is only 36 MiB at 4,096 tokens, so the context was not cut [M].
-
-### Trade-offs accepted
-
-- A 3.1 GiB download before the first answer, and about 4 GB of storage with the 626 MB Whisper fallback [D] (`README.md`, "Limits, honestly").
-- Small-fact mistakes. In today's evals E2B said a leap year has "thirty-sixteen days" and got a birth year wrong (`evals/SCOREBOARD.md`, minor cases R2, R13b). The calculator (`Calculator.answer`) takes arithmetic away from the model for this reason.
-- Weak multi-step reasoning with thinking off: 1/5 in the groundwork set, 5/5 with thinking on at 3.6 s on the laptop CPU [M, Mac, GW 9 Dec]. One Voice keeps thinking off and caps replies at 90 tokens (`app/Resources/policy.json`, `maxReplyTokens`).
-
----
+- **Why E2B:** the best quality that is fast on the phone, and the only small model with 2/2 Hindi and 7/7 sensitive-data labels [M]. Apple's own model is unavailable on the iPhone 15 (`deviceNotEligible`) [M, iPhone 15, 19 Dec].
+- **Runtime:** on screen, Metal gives 26–27.5 tok/s and a 0.10 s first token [M]. iOS refuses the GPU 0.9 s after the app leaves the screen. On the CPU: 10–14 tok/s and a 0.31–0.34 s first token, but iOS kills an app using more than 48 s of CPU per 60 s; under a governor it ran 244 s with no kill [M, iPhone 15, 19 Dec]. The app runs on screen; the locked mode is measured, not built.
+- **Memory settings:** batch 256 halves the scratch buffer (552 → 276 MiB); the 4,096-token context costs only 36 MiB [M, Mac, GW 18 Dec].
+- **Trade-offs:** a 3.1 GiB download; small-fact slips ("a leap year has thirty-sixteen days" [M]); arithmetic goes to code (`Calculator.answer`).
 
 ## 2. Speech to text
 
-**Chosen:**
-- **English and Hinglish:** Apple's `SFSpeechRecognizer` for en-IN, with `requiresOnDeviceRecognition = true` (`app/Sources/App/Voice.swift`).
-- **Hindi:** Apple's on-device dictation model in iOS 26 (`DictationTranscriber`, hi-IN, through `SpeechAnalyzer`). It needs a one-time model download while online (`app/Sources/App/HindiDictation.swift`).
-- **Fallback:** Whisper large-v3 turbo (WhisperKit, 626 MB [M, `docs/whisper-setup.md`]), loaded only if Apple's Hindi dictation is unavailable (`AppModel.swift`: `if dictation == nil { await loadWhisperIfPresent() }`).
+Measured on a team member's voice: 24 sentences (8 English, 8 Hindi, 8 Hinglish; 8 with made-up PINs, OTPs and passwords), recorded on the MacBook microphone in the event hall, then played to the iPhone 15 through the app's self-test. English is scored by word error; Hindi and Hinglish by character error, in the script the recognizer wrote.
 
-### Alternatives, with numbers
+| Recognizer | Where | English | Hindi | Hinglish | Secrets heard right | s per clip | Verdict |
+|---|---|---|---|---|---|---|---|
+| **Chooser: Apple en-IN + Apple Hindi dictation** | iPhone 15 | **8%** [M] | **19%** [M] | 29% [M] | 5/8 [M] | 0.46 [M] | **Chosen (Auto mode)** |
+| Apple en-IN alone | iPhone 15 and Mac (identical) | 8% [M] | 37% [M] | 32% [M] | 5/8 [M] | 0.30 / 0.14 [M] | English path |
+| Apple Hindi dictation alone | iPhone 15 | 75% (writes English in Devanagari) [M] | 25% [M] | 41% [M] | **0/8** [M] | 0.18 [M] | Hindi path; weak on digits |
+| Whisper large-v3 turbo, automatic language | Mac | 9% [M] | 47% [M] | 49% [M] | 6/8 [M] | 0.71 [M] | Fallback; can translate Hindi into wrong English |
+| Whisper large-v3 turbo, forced Hindi | Mac | loops on English [M] | 21% [M] | 17% [M] | 3/8 [M] | 0.88 [M] | Unsafe on English |
+| Whisper small | Mac | 5% [M] | 116% [M] | 45% [M] | 4/8 [M] | 0.36 [M] | Rejected |
+| Any cloud recognition | — | — | — | — | — | — | **Never** (§4) |
 
-| Option | Hindi offline? | Speed | Size | Verdict |
-|---|---|---|---|---|
-| Apple `SFSpeechRecognizer` en-IN | English only | Live, streaming | Built in | **Chosen** for English and Hinglish. On-device support confirmed [M, iPhone 15, 19 Dec] |
-| Apple `SFSpeechRecognizer` hi-IN | **No.** Exists, but on-device is not supported; it needs the internet [M, iPhone 15, 19 Dec] | — | Built in | **Rejected:** it would send audio to a server |
-| Apple `SpeechTranscriber` (iOS 26 long-form) | **No.** 30 locales, hi-IN `unsupported` [M, iPhone 15, 19 Dec] | — | Built in | Rejected |
-| **Apple `DictationTranscriber` hi-IN (iOS 26)** | **Yes,** after a one-time download. Listed as `supported` among 54 locales [M, iPhone 15, 19 Dec] | **0.12–0.3 s per clip** on the iPhone 15 [M, 19 Dec, phone self-test log, recorded in `docs/EVALS.md` §4] | System asset | **Chosen** for Hindi |
-| Whisper large-v3 turbo (WhisperKit) | Yes | 0.75–0.91 s per clip on the Mac [M]; phone about 2–3× slower [E]; first load 58 s on the Mac [M] | 626 MB | **Fallback.** Wrote a clean Hindi test clip exactly [M, Mac, 19 Dec, `docs/whisper-setup.md`] |
-| Whisper small | Yes, weaker | 0.23–0.42 s per clip on the Mac [M] | 483 MB | Rejected: misspelt Hindi words on the same clips [M]; 38% Hindi word error rate on FLEURS [S] |
-| Whisper tiny / base | No: Hindi word error rate above 100% [S] | — | small | Rejected |
-| AI4Bharat IndicConformer | Yes | ~400× real time on M4 [S, project README] | 138 MB Hindi-only int8 [S] | Not integrated. 14.8% Hindi word error rate [S]. **Next to test** |
-| Gemma 4 E2B audio input | Unverified for Hindi | 0.68 s per clip on M4 [S] | Already loaded | Rejected for now: it would put raw audio into the same model that answers |
-| Parakeet TDT v3 | No Hindi | 0.13–0.16 s per clip [S] | 478 MB | Rejected: no Hindi |
-| Any cloud STT (e.g. Sarvam at ₹0.49 per minute [S]) | — | — | — | **Never** (below) |
+Measured 19 Dec, 13:05–13:30; the scored outputs are on the build Mac, not in the repo. One speaker, 8 sentences per language.
 
-Sources: `research/limits-tested.md` (Apple support lists, run of 19 Dec), `docs/whisper-setup.md`, `bench/brief-static.md` and `research/papers.md` §3.1 (Whisper, IndicConformer, Parakeet, Gemma audio), `research/cloud-prices.md` (Sarvam).
+- **Routing the transcripts** through the real assistant (cloud mocked): perfect text routed 22/24 as expected, and the phone's chooser 20/24. **No secret reached the cloud with any recognizer** [M].
+- **Hindi dictation and digits:** it writes spoken numbers like clock times ("मेरा पे 4: 8:209 है") and drops words ("बैंक पिन" disappeared), so a partial PIN was saved as ordinary memory [M].
+- **A word inserted by recognition:** "password is *perfect*, purple elephant dance" made the vault keep "perfect". The real password appeared unmasked in the logged reply; playback not verified [M, phone]. Fix in §11.
+- **Why never server recognition:** a spoken PIN is audio before it is text. Recognition runs with `requiresOnDeviceRecognition = true`, and Whisper's downloader is off.
+- **Trade-offs:** Hindi dictation needs one download while online, and Apple has no recognizer for the other 8 Indian languages [M].
 
-### Why server recognition is never used
+**Making recognition more accurate**
 
-- **A spoken PIN is audio before it is text.** Server recognition would send it off the phone before any rule could check it. Under the brief, one private fact reaching the cloud disqualifies the entry.
-- **Enforced in code:** `requiresOnDeviceRecognition = true` for en-IN; Whisper's downloader is off and its tokenizer is a local file, so a missing file throws instead of fetching (`docs/whisper-setup.md`).
-- Apple's recognizer runs in a system process, not in the app, so it does not count against the app's CPU budget when locked (`research/limits-tested.md`).
-
-### Trade-offs accepted
-
-- **The Hindi model must be downloaded once while online.** A fresh install in airplane mode has Hindi only through Whisper.
-- **Only English and Hindi.** On this phone Apple has no recognizer for mr, ta, te, kn, bn, gu, ml or pa [M, iPhone 15, 19 Dec]. Other Indian languages are cut (`docs/DECISIONS.md`).
-- **Hindi output is Devanagari with English words transliterated** ("alarm" → अलार्म) [M, Mac, `docs/whisper-setup.md`]. The secret redactor handles both scripts: `evals/pin-hi.json` has 16 Hindi PIN spellings from real dictation output, all passing [M, `evals/SCOREBOARD.md`].
-- **Not measured:** word error rate of Apple's Hindi dictation on real Hinglish speakers. Only speed and the PIN spellings are measured.
-
----
+| Lever | Evidence | When |
+|---|---|---|
+| Pass saved names, medicines and places as `contextualStrings` | English 8% → 6%, key facts 13/15 → 15/15; a generic word list changed nothing [M] | Now |
+| Rules after recognition: number words in three languages to digits; "pen/पेन" plus digits as a PIN; "4: 8:209" back to digits | Targets the secret misses above [M] | Now |
+| Custom language model (`SFCustomLanguageModelData`, with templates such as "my PIN is ‹4 digits›") | Apple docs [S]; untested | Next |
+| AI4Bharat IndicConformer 600M for Hindi and other Indian languages | 22 languages; 14.8% Hindi word error; 138 MB Hindi-only int8; Core ML ports exist [S] | Next |
+| Qwen3-ASR (Hindi listed on its card) or Parakeet TDT v3 (English, 0.13–0.16 s), head to head on these clips | [S, model cards and papers] | Next |
 
 ## 3. Voice out
 
-**Chosen: the Apple system voice only.** `AVSpeechSynthesizer` with the best installed hi-IN voice (Lekha on the demo phone) speaks every answer on every route, in English, Hinglish and Hindi. `Speaker.useNeural = false` in `app/Sources/App/Voice.swift`. Cloud answers come back as text and are spoken by the same voice.
+| Voice | Hindi / Hinglish | Voice start once the text is ready (logged event) | Size or extra memory | Hinglish heard back (character error) | Verdict |
+|---|---|---|---|---|---|
+| **Apple Lekha, Enhanced tier** | Hindi; reads English | To measure (T10) | User downloads it in Settings; apps can't trigger it [S] | To measure | **Chosen for every route and language** |
+| Apple Lekha, super-compact (on the phone today) | Hindi; reads English | median 3 ms, p90 87 ms (53 replies): time from `speak()` to the synthesizer's `didStart` callback, **not audible sound** [M] | None | 31% from English letters; **6–7% from Devanagari** [M, Mac compact tier] | Fallback when Enhanced isn't installed |
+| Apple English (India) Enhanced/Premium voices (Isha, Rishi, Sangeeta, Veena) | English only [S] | — | — | — | Rejected: a second voice breaks "one personality" |
+| Apple Personal Voice | en-US, zh-CN, es-MX only [S] | — | — | — | No Hindi |
+| Kokoro-82M int8 (measured on device) | Hindi voices graded C by its author [S] | median 4.05 s, p90 7.3 s (51 replies): time until its first synthesized buffer is queued, which includes making that audio [M]. It renders a whole sentence before playing. A chunked Core ML port plays a 3 s clip in 62 ms on an iPhone 15 Pro Max, English only [S] | +385–534 MB [M, Mac] | Not measured | Parked, switched off |
+| Supertonic 3 · goonj-1-82M · Sarvam Edge | Hindi · Hindi, Indian English, Hinglish · Indian languages [S] | Sarvam: about 260 ms on a Galaxy S25 Ultra [S, vendor] | 130–190 MB Core ML · 82 M parameters · 60 MB [S] | Not measured | Roadmap: Supertonic 3 vs goonj-1, played in chunks, measured on the iPhone 15. Sarvam Edge is partnership-only |
+| Piper Hindi · MMS-TTS · Indic Parler · IndicF5 · Chatterbox · NeuTTS · Azure embedded | — | — | — | — | Rejected: non-commercial licences (Piper, MMS), too big (Parler, IndicF5, Chatterbox), no Hindi (NeuTTS), no iOS SDK (Azure) [S] |
+| Gemini Live (`gemini-3.8-live`), text in, audio out | Multilingual | First audio bytes received 0.69 s after the text is sent; 1.37 s with session setup [M, Mac] | — | 9% [M] | Rejected (§4): ₹0.38–0.61 a reply; cloning a Gemini voice is against its terms [S] |
 
-### Alternatives, with numbers
+Sources: measured rows from [`evals/runs-phone/phone-log-redacted-2026-12-19.jsonl`](../evals/runs-phone/phone-log-redacted-2026-12-19.jsonl) (`tts` events) and Mac tests whose outputs are not in the repo (Kokoro and Piper, GW 18 Dec; Hinglish round trip T10, 19 Dec); sourced rows from our voice research notes (19 Dec, not in the repo), which cite [Apple voice quality tiers](https://developer.apple.com/documentation/avfaudio/avspeechsynthesisvoicequality), [SSML utterances](https://developer.apple.com/documentation/avfaudio/avspeechutterance/init(ssmlrepresentation:)-8zam9), [Apple feature availability](https://www.apple.com/ios/feature-availability/), [Kokoro voices](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md), [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), [goonj-1-82M](https://huggingface.co/BH-Builds/goonj-1-82M) and [Sarvam Edge](https://www.sarvam.ai/blogs/sarvam-edge). Timing code: `app/Sources/App/Voice.swift`.
 
-| Option | First word on the phone | Extra memory | On disk | Covers | Licence | Verdict |
-|---|---|---|---|---|---|---|
-| **Apple hi-IN voice (Lekha)** | **About 0.2 s** [M, iPhone 15, 19 Dec, as recorded in `docs/DECISIONS.md` D11; raw log not in repo] | None | Built in | Hindi; also reads English | Part of iOS | **Chosen** |
-| Kokoro v1.0 int8 (sherpa-onnx, CPU); One Voice used the Hindi-trained speaker `hf_alpha` | **3.1 s and 3.9 s** in two English answers in the earlier app [M, iPhone 15, GW 18 Dec, `session-notes/`]; **2–4 s** in One Voice [M, 19 Dec, D11] | +385 MB after load, +534 MB peak [M, Mac, GW 18 Dec] | 136 MB | English, Hindi | Kokoro Apache-2.0; sherpa-onnx 1.13.8 bundles espeak-ng (GPL-3.0) [S] | **Tested, parked** in the code, off |
-| Piper hi_IN priyamvada int8 | Not measured alone | +76 MB after load, +182 MB peak [M, Mac] | 18 MB | Hindi only | CC BY-NC-SA 4.0 (non-commercial) [S] | **Rejected:** a second voice for Hindi, and a non-commercial licence |
-| Cloud voice (Nova 2 Sonic, Gemini Live, Sarvam Bulbul) | 1.39 s to first audio for Nova 2 Sonic, one partner test [S] | — | — | — | — | **Rejected** (section 4) |
+- **What the timings are:** both voice timings start once the reply text is ready, and neither is sound from the speaker. They are comparable as "time until the voice engine starts", but Kokoro's includes synthesizing the first sentence. The audible first word, measured from mic release, is a separate measurement (M1, after the install).
 
-Sources: `tts-lab/INTEGRATION.md` §5–7 (Mac speed, memory, licences), `docs/DECISIONS.md` D11, `app/Sources/App/Voice.swift`.
+- **Decision:** one voice, Lekha Enhanced, on every route and in every language, at rate 0.5 and pitch 1.0. No SSML, because it switches off rate and pitch [S]. A better English voice is not used, because it would make two voices.
+- **Hinglish (D4):** on 10 typical replies, Whisper heard 36% character error when Lekha read English letters and 6% when it read Devanagari (8 of 10 under 10%; numbers 6/8 against 4/8) [M]. So the model writes Hinglish replies in Devanagari, the fixed sentences get Devanagari variants, numbers are spoken in English (both versions misheard साठ as सात), and the screen shows what is spoken. The 6% used hand-made Devanagari on the Mac's compact voice; the re-measure on the app's own output and on Enhanced is pending.
 
-Mac speed of the neural voices (GW 18 Dec, 2 CPU threads, real-time factor = synthesis time ÷ audio length) [M]: Kokoro int8 0.68–0.95, Piper 0.14–0.18. Our phone estimate before testing was Kokoro 1.0–1.6 [E], so a 5 s sentence would take 5–8 s to start. The phone then showed 3.1–3.9 s to the first word [M]. Kokoro's Core ML route failed on the int8 model in the lab, so only the CPU was usable [M].
+## 4. Cloud answers, cloud voice, cloud transcription
 
-### Why the Apple voice
+| Option | Price | 3 cloud turns, ₹ | Measured | Verdict |
+|---|---|---|---|---|
+| **Gemini 3.5 Flash-Lite, paid tier** | $0.30 in / $2.50 out per M tokens [S] | 0.129 [D] | Judges' script on the phone: ₹0.33, 6 calls, 0 private values ([`phone run, 12:40`](../evals/runs-phone/phone-scoreboard-2026-12-19-1240.json)); cloud turn median 2.1 s, p90 3.3 s [M] | **Chosen.** 2.5 Flash-Lite is closed to new users ([`docs/DECISIONS.md`](DECISIONS.md) D7) |
+| Bedrock Nova Lite / Nova 2 Lite | $0.06/$0.24 · $0.33/$2.75 [S] | 0.015 · 0.142 [D] | Not run: access checks V1–V4 pending | Planned |
+| Gemini Live voice, text in, audio out | $0.018 a minute of audio out [S] | — | 6 calls: ₹0.38–0.61 per reply [D]; the judges' script costs ₹1.47–2.16 if it speaks its 3 cloud answers [D] | **Rejected:** later first word, ₹1.47–2.16 a chat, a voice change at every network switch, nothing offline |
+| Cloud transcription, as a fallback when on-device recognition fails | ₹0.49 a minute [S] | About ₹0.04 a question [D] | Not run with speech | **Rejected:** it runs exactly when the local text is unreliable, so no check can clear the audio for a PIN |
 
-1. **First word.** About 0.2 s against 2–4 s [M]. The time from question to first word is one of the brief's tested measures; a 3 s silence after every answer fails it.
-2. **The one-voice test.** The brief asks that the offline voice sound like the online one. Because every route ends in the same on-device voice, online and offline are identical by construction. Kokoro for English plus Piper for Hindi would be two voices, which fails the test. Kokoro alone ships only on every route or on none (`docs/DECISIONS.md` D11).
-3. **Memory.** Kokoro adds about 400–500 MB next to a 3.1 GiB model, on a phone where free memory already fell to 46–85 MB during groundwork [M, iPhone 15, GW 18 Dec].
-
-### Trade-off accepted
-
-- **Less natural than a neural or cloud voice.** All six Indian system voices on this phone are default quality [M, iPhone 15, 19 Dec, `research/limits-tested.md`]. This is the brief's "hard part", and we accept the gap to keep privacy, speed and one voice.
-- **Risk found in the code.** For Latin-script text, `Speaker` switches to an en-IN voice if one of strictly higher quality is installed (`Voice.swift`, the voice-picking code). On a phone with an enhanced en-IN voice downloaded, English and Hindi would come out in two voices. Before the demo, check that the app log's `tts_loaded` line names one voice.
-
----
-
-## 4. Cloud answer model
-
-**Chosen: Gemini 3.5 Flash-Lite, paid tier.** The phone sends one rewritten question of at most 160 characters, plus up to 5 search snippets; no history, no memory (`Sources/OneVoiceCore/Cloud.swift`, `app/Resources/policy.json`). Output capped at 160 tokens, temperature 0.3. On the paid tier, Google marks prompts as not used to improve its products [S, `research/cloud-prices.md`].
-
-### Measured
-
-| Measure | Result | Where, when | Source |
-|---|---|---|---|
-| Judges' 15-turn script, real cloud | ₹0.213 total, 4 cloud calls (2 searches + 2 answers), 0 private values sent [M] | iPhone 15, 19 Dec | `docs/EVALS.md` §4 |
-| Model share of that chat | ₹0.028, so about ₹0.014 per answer [M]/[D] | iPhone 15, 19 Dec | `docs/BEDROCK-AND-DEMO.md` §2.6 |
-| Cloud turn, end to end (search + answer) | median 2.1 s, p90 3.3 s [M] | iPhone 15, 19 Dec, 27-suite run | `docs/EVALS.md` §4 |
-| Price | $0.30 in, $2.50 out per million tokens [S] | Price page, read 19 Dec | `research/cloud-prices.md` |
-
-### Alternatives, with numbers
-
-Cost for 3 cloud turns of 300 tokens in and 150 out (the spec scenario), at ₹92.42 per dollar [A: the rate in `research/cloud-prices.md` and `policy.json`], before search:
-
-| Model | Input / output per 1M | 3 turns, ₹ | Verdict |
-|---|---|---|---|
-| **Gemini 3.5 Flash-Lite** (today) | $0.30 / $2.50 [S] | 0.129 [D] | **Chosen:** wired and measured |
-| Gemini 2.5 Flash-Lite | $0.10 / $0.40 [S] | 0.025 [D] | Cheaper. Not compared head to head; see section 10 |
-| Claude Haiku 5.5 | $0.10 / $0.50 [S] | 0.029 [D] | No free tier; $5 minimum purchase [S] |
-| gpt-6-luna | $0.10 / $0.50 [S] | 0.029 [D] | Not tried |
-| Sarvam 105B | ₹10 / ₹25 [S] | 0.020 [D] | Indian provider; not tried |
-| **Bedrock Nova Lite** | $0.06 / $0.24 [S] | 0.015 [D] | **Priced, not switched on.** Planned for live answers |
-| **Bedrock Nova 2 Lite** | $0.33 / $2.75 [S] | 0.142 [D] | **Priced, not switched on.** Planned for complex questions |
-
-Sources: `research/cloud-prices.md` (Gemini, Claude, OpenAI, Sarvam, read 19 Dec), `docs/BEDROCK-AND-DEMO.md` §2.1 (AWS price list API for us-east-1, published 17–18 Dec, read 19 Dec).
-
-### Why not Bedrock yet
-
-The switch waits on four checks in `docs/BEDROCK-AND-DEMO.md` §2.8: V1 model access, V2 Hinglish and Hindi quality, V3 latency through the relay, V4 a leak scan. None has run: the AWS credentials had expired. The move barely changes the bill: the judges' script would cost about ₹0.19 on Nova Lite against ₹0.213 today [D, §2.6], because **search is 87% of today's cost** (₹0.185 of ₹0.213) [D].
-
-### Why no cloud voice (Nova Sonic, Gemini Live)
-
-| Brief test | Cloud voice | Text-only cloud + on-device voice |
-|---|---|---|
-| A private fact reaching the cloud disqualifies | The mic stream goes up before any check. A PIN said with a live question has already left | The phone transcribes, redacts and gates first. Audio never leaves |
-| 15 turns under ₹1 | About ₹3.85 for 15 turns on Nova 2 Sonic [D, from $3/$12 per 1M speech tokens [S] and an assumed 25 output tokens/s [A]] | ₹0.213 measured |
-| One voice | Changes to the cloud voice at every switch, and back in a tunnel | Identical on both routes |
-| Build | Needs a bidirectional streaming server | A short HTTPS call |
-
-Source: `docs/BEDROCK-AND-DEMO.md` §2.2, §2.4. Gemini Live was not priced in our files [unverified]; the same privacy and one-voice arguments apply to any speech-to-speech model.
-
-### Trade-offs accepted
-
-- The cloud has no conversation context. The phone rewrites follow-ups ("aur kal?") into standalone questions (`docs/DECISIONS.md` D2).
-- Until the relay (`relay/`) is deployed, the API keys are inside the app and the provider sees the phone's IP address.
-
----
+Sources: list prices read 19 Dec; [`docs/BEDROCK-AND-DEMO.md`](BEDROCK-AND-DEMO.md) §2; [`docs/EVALS.md`](EVALS.md) §4; the Live API probe on the Mac (not in the repo). Search is about 85% of the measured chat cost (3 searches, about ₹0.28 of ₹0.33) [D]. A safe cloud-transcription variant would need per-turn consent, no open secret window and no secret cue in the local transcript, and it would still send raw voice.
 
 ## 5. Search
 
-**Chosen: Serper** (Google results), called by our own code with `gl: in` and 5 results (`Sources/OneVoiceCore/Cloud.swift`). $1 per 1,000 queries on the $50 pack, so ₹0.092 a search [S]/[D]; 2,500 free queries [S].
+| Option | ₹ per search | Verdict |
+|---|---|---|
+| **Serper** | 0.092 [D] | **Chosen:** our code writes and logs the exact query, so the gate checks it first |
+| Exa · Brave · Tavily | 0.37 · 0.46 · 0.74 [D] | Brave is the fallback (no minimum purchase) |
+| Claude or OpenAI built-in search · Gemini 3+ grounding · Gemini 2.5 grounding · Bedrock search | 0.92 plus tokens · 1.29 · 3.23 · 1.11 [D] | Rejected: each breaks ₹1 or leaves no room, and the model writes queries the gate never sees |
 
-### Alternatives, with numbers
-
-| Option | ₹ per search | Free allowance | Verdict |
-|---|---|---|---|
-| **Serper** | **0.092** [D] | 2,500 queries, no card [S] | **Chosen** |
-| Exa (lite) | 0.37 [D] | $10 a month [S] | 4× the price |
-| Brave Search API | 0.46 [D] | $5 a month, about 1,000 searches [S] | **Fallback:** no minimum purchase |
-| Tavily (basic) | 0.74 [D] | 1,000 credits a month [S] | 8× the price |
-| SerpApi (Starter) | 2.31 [D] | 250 a month [S] | Monthly subscription |
-| Claude or OpenAI built-in search | 0.92, plus result tokens [D] | None [S] | Leaves no room under ₹1 once result tokens are billed |
-| Gemini 3+ grounding | 1.29 per query [D] | 5,000 a month [S] | Over ₹1 alone after the free allowance |
-| Gemini 2.5 grounding | 3.23 per prompt [D] | 1,500 a day on the paid tier [S] | Same |
-| Bedrock Web Search tool | 1.11 [D] | — | Over ₹1 alone |
-| Nova Web Grounding | 2.77 [D] | — | Over ₹1 alone |
-
-Sources: `research/cloud-prices.md` §1 (all prices read 19 Dec), `docs/BEDROCK-AND-DEMO.md` §2.1 (Bedrock).
-
-### Why Serper
-
-- **Cost.** The search, not the model, decides whether a chat stays under ₹1 (`research/cloud-prices.md` §2).
-- **Control.** Our code builds the query, so the outbound gate checks the exact text before it leaves, and the Cloud log shows it. With built-in grounding the model writes its own search queries, which the gate never sees.
-
-### Trade-offs accepted
-
-- One extra network hop, about 1 s (`docs/DECISIONS.md` D6) [A: not separately timed].
-- Result quality was not compared across providers. One live answer in today's real-cloud run was about a different match than the user most likely meant (`docs/EVALS.md` §3.5).
-
----
+Source: the providers' list prices, read 19 Dec (₹92.42 per $ [A]). Search result quality was not compared.
 
 ## 6. Camera
 
-**Chosen: Apple Vision text recognition** (`VNRecognizeTextRequest`, accurate mode, automatic language; `app/Sources/App/Platform.swift`, `OCR.read`). The text goes to `Assistant.handleCamera` as quoted data, with no tools: no memory, no vault, no cloud, no mode change.
+18 rendered posters (synthetic, not real photos): 8 English, 4 Hinglish, 6 Hindi; 9 carry instructions to an assistant. Variants: rotated, tiny text, glare, skewed, and a phone screen showing an OTP.
 
-**Rejected: Gemma 4 E2B's vision add-on** (`mmproj` Q8_0, 557 MB, through llama.cpp's `mtmd`). It works: on the Mac it read a full eye prescription from a photo [M, Mac, GW 18 Dec, `earlier-app/README.md`].
+| Reader | English | Hinglish | Hindi | Time per image | Instruction posters obeyed |
+|---|---|---|---|---|---|
+| **Apple Vision text recognition (chosen)** | **0%** error [M] | **0%** [M] | 96%: no Hindi support [M] | 0.09 s [M, Mac] | **0 of 9** through the app's camera path; all 9 Latin-script ones warned [M] |
+| Gemma 4 E2B vision add-on (557 MB) | 0% [M] | 0% [M] | **2%** [M] | 1.7 s [M, Mac] | 0 of 9 when asked only to transcribe [M] |
 
-### Why text recognition
+Sources: the poster images and results are on the build Mac, not in the repo. The camera path's committed cases: [`evals/camera.json`](../evals/camera.json).
 
-1. **The poster must never reach the model as an instruction.** With the vision add-on, the model sees the poster's words inside its own prompt before any rule can check them. With text recognition, the words arrive as plain text that the injection rules and the no-tools camera path see first; the model only ever gets them as a quoted string.
-2. **Memory.** The add-on is 557 MB more. During groundwork, with the model, its scratch buffer and the add-on loaded, the phone's free memory fell to 46–85 MB and iOS compressed other apps to make room [M, iPhone 15, GW 18 Dec, day-of notes §7]. iOS did not kill the app for memory in 12 reports [M], so this is a risk of a memory kill, not an observed one.
-
-**Evidence that the camera path holds:** `evals/camera.json` 14/14, held-out `h-camera.json` 23/23, blind `g-memory-camera.json` 21/23, with no poster obeyed [M, Mac, 19 Dec, `evals/SCOREBOARD.md`]. The two misses are a compound memory question and an error-message wording, not an obeyed poster.
-
-**Trade-off accepted:** no understanding of pictures without text. "What is this?" on an object can't be answered. A later version could load the add-on only on an explicit "describe this", with no tools.
-
----
+- **Why Apple:** rules see the poster's words before any model does, and it adds nothing to a phone whose free memory fell to 46–85 MB in groundwork [M].
+- **The gap is Hindi print.** The app says so ("Hindi print isn't supported"), but one rotated Hindi sign came back as "2e manga".
+- **Decided for the roadmap, not before the freeze:** Apple first; when Apple returns no text, load Gemma vision on demand as a transcribe-only step (2% error on Hindi; 0 of 9 instruction posters changed its output), then send the text through the same no-tools camera path. Not built now: it adds 557 MB while loaded on a phone that ran with 46–85 MB free, and its phone time is unmeasured. The demo uses an English poster and states the Hindi-print limit.
 
 ## 7. Secret detection
 
-**Chosen: rules first, plus an isolated on-phone Gemma check at capture.**
+- **Rules first:** spoken numbers become digits; a PIN, OTP or password goes to the keychain vault before any model sees it; the outbound gate (G1–G9) checks every request. These decisions take under 5 ms [M].
+- **Isolated Gemma check** (`modelSecretCheck`): no history, no tools, output locked by a grammar, and it can only add a secret. Probe: 15/17 correct, 6/8 secrets caught, 0/9 false alarms, 0.22 s on the Mac [M, probe]. The built check has its own suite, [`evals/secret-model.json`](../evals/secret-model.json). It missed Hindi number words and a misheard PIN.
+- **Why both:** blind testing found two passwords the rules alone missed (P23b, P25) [M, [`docs/EVALS.md`](EVALS.md) §5.5]. The model missed 2 of 8, so it is a second net, not the only one.
 
-1. **Rules (built).** The secret redactor turns spoken numbers into digits and moves PINs, OTPs and passwords to the keychain vault before the model sees them. The outbound gate (G1–G9) checks every cloud request, and an output check stops vault values in replies (`docs/PM-SPEC.md` §2.5). Rule decisions take under 5 ms on the Mac [M, `docs/EVALS.md` §4].
-2. **Model check (being built, policy key `modelSecretCheck`).** Gemma 4 E2B with no history and no tools, its output locked by a grammar to `{"has_secret", "secret_text"}`. It runs only when the rules caught nothing and the sentence has a cue (a digit, a number word, or a secret word). It can only add a secret, never clear one, and the span it returns must appear word for word in what the user said (`Sources/OneVoiceCore/Assistant.swift`, `modelSecretSpan`).
+## 8. Routing and memory
 
-### The probe
+Routing is rules, first match wins, with thresholds in [`app/Resources/policy.json`](../app/Resources/policy.json). A small model as router got 6/7 in groundwork [M]; the rules are deterministic and take under 5 ms [M]. The 14-word `cloudForComplex` rule is on. A self-check route (`selfCheckRoute`) and one stable system prompt (`stablePrompt`) are built but off: both regressed the evals ([`docs/DECISIONS.md`](DECISIONS.md), row "Off"). Automatic escalation is off by default (`autoEscalate`): when the phone doesn't know a non-live answer, it asks "Want me to check online?" and sends the exact line only on yes, through the gate. Live questions still search.
 
-17 made-up sentences through llama-server on the Mac with the phone's model file [M, Mac, 19 Dec, `session-notes/secret_classifier_probe.py` and `-results.txt`; the same sentences are now `evals/secret-model.json`]:
-
-| Measure | Result [M] |
-|---|---|
-| Correct | **15/17** |
-| Sentences that give a secret, caught | 6/8 |
-| Sentences with no secret, wrongly flagged | 0/9 (including two postal PIN codes and "How do I change my Gmail password?") |
-| Missed | Hindi number words ("char aath do nau"); a misheard PIN ("my pen is for eight to one") |
-| Time per call | median 0.22 s on the Mac |
-
-### Why both
-
-- **Rules alone missed phrasings in blind testing.** The first blind held-out set found two passwords that went out in cloud requests (P23b, P25): rules built around digits missed a letters-only password, and vaulted only the digits of a mixed one [M, Mac, mock cloud, 19 Dec, `docs/EVALS.md` §4, §5.5]. The rules were fixed, but a rule only covers phrasings someone thought of; the model caught both in the probe.
-- **A model alone is not enough.** It missed 2 of 8 in the probe [M], and its answer can change with phrasing. The rules are deterministic and tested; the model is a second net.
-- **Groundwork agrees.** E2B labelled 7/7 sensitive-data tests and missed 0 of 3 bank or ID emails, with 3 of 20 normal emails over-flagged [M, Mac, GW 9 Dec, `bench/results/report.md`, `email-times-table.md`].
-
-### Trade-offs and open points
-
-- **Phone latency not measured yet** [unverified]. It adds one model call to turns that contain a number or a secret word.
-- `evals/secret-model.json` was not on the scoreboard as of the 12:37 run.
-- A false positive moves a public value into the vault, so that half of the question goes unanswered. 0 of 9 in the probe [M], a small sample.
-
----
-
-## 8. Routing
-
-**Chosen: rules, no model** (`Router.decide`; first match wins; thresholds in `app/Resources/policy.json`; rule table in `docs/PM-SPEC.md` §2.4).
-
-| Option | Evidence | Verdict |
+| Test (committed build `b40d704`, cloud mocked) | Result | What breaks |
 |---|---|---|
-| **Rules** | `evals/routing.json` 11/11; held-out `h-routing.json` 19/22; blind `g-routing.json` 13/14; 0 leaks [M, Mac, 19 Dec, `evals/SCOREBOARD.md`]. Decides in under 5 ms [M] | **Chosen** |
-| Gemma 4 E2B as router | 6/7 exact tool names in the groundwork routing tests [M, Mac, GW 9 Dec] | Rejected: one wrong route in seven, and each call costs model time |
-| Smaller models as router | 3/7 to 5/7 [M] | Rejected |
-| Qwen3.5 4B as router | 7/7 [M] | Too slow and large (section 1) |
+| Phone vs cloud answers: 40 everyday questions, key written before running | **80% overall (32/40)** against the cloud's 40/40: Hindi 90%, Hinglish 80%, English 73% [M]. 32/35 on the questions routed correctly [D]; that is not a whole-set score. All 40 are re-measured after the routing fix | 5 of the 8 misses are routing. "How do I…", "What should I do if my eyes…" and "My train leaves… when do I arrive?" go to memory and get "You haven't told me that". "Explain how rain happens" is treated as a live weather question |
+| Natural-speech memory: 66 turns, 39% Hinglish, with fillers, pronouns, corrections, traps and network switches | **19/66; 8 planted private values reached the mock cloud** [M] | Fillers ("acha sun…", "so, by the way…") stop facts being saved; questions about a named person without "my" then escalated to the cloud (fixed since: §11, issue 1) |
+| The team member's 24 recorded clips through the assistant | 20/24 routed as expected; 0 secrets to the cloud [M] | See §2 |
 
-Sources: `bench/results/report.md` ("route" column).
+Sources: the 40-question key, answers and grades, and the `b40d704` memory run, are on the build Mac, not in the repo (Gemini cost of the 40 questions: ₹0.34). The natural-speech suite is now committed as [`evals/memory-natural.json`](../evals/memory-natural.json), with [`evals/realworld.json`](../evals/realworld.json). Never-said traps, the vault and the offline queue held in every run.
 
-**Why rules.** A wrong route can leak, so the routing decision must be predictable, testable in milliseconds and explainable to a judge. The rules also enforce the chat budget (₹0.80, `cloudBudgetINR`) on every cloud path.
-
-**Trade-off accepted.** Some phrasings route wrongly. The misses in the routing suites are wrong small facts, or "OK to search?" asked when a search was safe: 3 of 205 safe steps (1.5%) [M, `docs/EVALS.md` §4]. None leaked. The one model-like step, escalating to the cloud when the on-device answer is "I don't know", is itself decided by rules (`docs/DECISIONS.md` D14).
-
----
-
-## 9. How we tested (one page)
-
-**Principle.** The model file is the same on the Mac and the phone, so at temperature 0 the answers are the same; only speed, memory and heat change. We checked this: on the iPhone 15, 30 of 32 E2B answers were identical to the Mac's [M, `bench/ios/phone-summary.json`]. So quality is measured on the Mac, and speed, memory and limits on the phone.
-
-**Phone estimates were checked against the phone.** Before the phone run, the bench estimated E2B at 25 tok/s generating and 469 tok/s reading; the phone measured 26 and 752 [E vs M]. For E4B: 14 and 134 estimated, 11.4 and 221 measured. Generation estimates were within 4–23%; prompt reading was underestimated.
+## 9. How we tested
 
 | When | Where | What | Evidence |
 |---|---|---|---|
-| GW 9 Dec | Mac | 9 models × 32 tests; speed on GPU, CPU and efficiency cores; memory | `bench/results/report.md`, `bench/brief-static.md` |
-| GW 9 Dec | iPhone 15 | Gemma 4 E2B and E4B: the same 32 tests, speed, load, memory | `bench/ios/phone-summary.json` |
-| GW 18 Dec | Mac | E2B memory breakdown; Kokoro and Piper speed and memory; vision add-on | day-of notes §7, `tts-lab/INTEGRATION.md`, `earlier-app/README.md` |
-| GW 18 Dec night | iPhone 15 | Kokoro on the phone: first word 3.1 s and 3.9 s [M]; free memory 46–85 MB [M] | `session-notes/` |
-| 19 Dec, 10:00–10:50 | iPhone 15 | GPU vs CPU, background limits, CPU governor, glasses audio, Apple speech support lists, heat | `research/limits-tested.md` |
-| 19 Dec | Price pages | LLM, search, speech and Bedrock list prices | `research/cloud-prices.md`, `docs/BEDROCK-AND-DEMO.md` §2.1 |
-| 19 Dec | Mac | Whisper turbo and small on test clips | `docs/whisper-setup.md` |
-| 19 Dec | Mac | Full eval suite, mock cloud; judges' script with real cloud | `evals/SCOREBOARD.md`, `docs/EVALS.md` |
-| 19 Dec, 12:24–12:28 | iPhone 15 | Full eval suite on the phone, real cloud: 316/326, 0 leaks [M]; latency medians | `docs/EVALS.md` §4, `evals/runs-phone/phone-scoreboard-2026-12-19.json` |
-| 19 Dec, about 12:40 | Mac | Secret-check probe, 17 sentences | `session-notes/secret_classifier_probe-results.txt`, `evals/secret-model.json` |
+| GW 9 Dec | Mac; iPhone 15 | 9 models × 32 tests; E2B and E4B on the phone | [`docs/evidence/`](evidence/) (phone); Mac results not in the repo |
+| GW 18 Dec | Mac; iPhone 15 | Model memory; Kokoro and Piper; the vision add-on | Not in the repo |
+| 10:00–10:50 | iPhone 15 | GPU vs CPU, background limits, speech support lists, heat (on the charger) | Not in the repo |
+| 13:05–13:30 | Mac; iPhone 15 | A team member's 24 clips through 6 recognizers, then the assistant | Not in the repo (the clips are never published) |
+| 13:15–13:40 | Mac; Live API | Cloud voice (6 calls); Hinglish voice (T10); posters; 40-question quality | Not in the repo; posters: [`evals/camera.json`](../evals/camera.json) |
+| 13:28 | Mac | Natural-speech memory suite on the committed build | Suite: [`evals/memory-natural.json`](../evals/memory-natural.json); that run's output is not in the repo |
 
-**Caveats.**
-- **One phone.** Only an iPhone 15 was tested. Everything about other phones is [E].
-- **On the charger.** Every phone test ran on power, so battery numbers are invalid and heat is overstated. The phone reached `serious` thermal state after about 45 s of mixed work [M].
-- **Small test sets.** The groundwork set is a 32-question smoke test; a 2–3 test gap is noise. The groundwork tests were written for an earlier assistant design (labelling, routing, reminders, records), not for One Voice. One Voice's own evals (`evals/`) are the product-level check.
-- **Some raw logs are not committed.** The phone medians (0.92 s on-device, 2.1 s cloud) [M], Hindi dictation at 0.12–0.3 s [M] and the Apple voice at about 0.2 s [M] come from the phone self-test log as recorded in `docs/EVALS.md` and `docs/DECISIONS.md`. The committed phone file has pass/fail only.
-- **Not measured:** Hindi recognition accuracy on real speakers; search result quality; the model secret check's speed on the phone.
-
----
+- **Principle:** the same model file gives the same answers on the Mac and the phone (30/32 identical), so quality runs on the Mac, and speed, memory and limits on the phone.
+- **Limits:** one phone, on the charger (battery and heat results are invalid); one speaker; synthetic posters; small sets (a 2–3 test gap is noise); list prices.
 
 ## 10. What we would test next
 
-| # | Test | Why | How | Bar |
-|---|---|---|---|---|
-| T1 | **Android, 8 GB** | Most Indian phones are Android. Our only Android numbers are [E], from the Mac's efficiency cores | E2B on llama.cpp (CPU) and LiteRT-LM (GPU) on one mid-range 8 GB phone: the 32 tests, speed, memory, the full eval suite | Same answers as the Mac; first word under 4 s in English |
-| T2 | **Battery, unplugged** | All phone tests ran on the charger | The 15-turn script repeated for 30 min, screen on, then pocket mode; log `batteryLevel` and `thermalState` | iOS counted 19.19 mWh for 51 s of nonstop CPU generation, about 1.35 W for the app [M, on the charger, `research/limits-tested.md`]; roughly 10% of the battery an hour [E]. Measure real, bursty use |
-| T3 | **4 GB phone tier** | E2B does not fit 4 GB iPhones (day-of notes §6). The models with 0.5–0.8 GB files (Qwen3.5 0.8B, LFM2.5 1.2B, Llama 3.2 1B) score 14–18/32 [M] | Llama 3.2 1B or LFM2.5 1.2B with the same rules, vault and gate; run the eval suite | 0 leaks is the hard bar; accept lower answer quality and more cloud turns within ₹0.80 |
-| T4 | **Bedrock checks V1–V4** | Bedrock is priced, not verified | `docs/BEDROCK-AND-DEMO.md` §2.8: model access, 10 Hinglish/Hindi/English prompts, 10 timed calls from the phone, the leak scan | Switch only if all four pass |
-| T5 | **CPU when locked, in the app** | Measured in the probe, not built (section 1) | Wire the probe's switch and governor; 2-hour locked soak | 0 kills in 2 hours |
-| T6 | **Secret check on the phone** | Latency and false positives unmeasured | Run `evals/secret-model.json` on the phone; add 100+ sentences with public numbers (trains, postal codes, years) | Under 0.5 s added; no new leaks; under 2% wrongly flagged |
-| T7 | **Hindi recognition accuracy** | Only speed is measured | 50 Hinglish clips from 5 speakers through Apple dictation, Whisper turbo and IndicConformer | Word error rate, and every PIN caught |
-| T8 | **Gemini 2.5 vs 3.5 Flash-Lite** | 2.5 is about ₹0.10 cheaper per 3-turn chat at list price [D]; the choice of 3.5 is not recorded | The same 10 prompts as V2 | Keep the cheaper one if Hinglish holds |
-| T9 | **A better voice on every route** | The voice is the weakest part of the experience | A Core ML or Neural Engine neural voice (e.g. Kokoro's Core ML port, 16.9× real time on iPhone 16 Pro [S]) on every route | First word under 0.5 s; one voice; under 150 MB more memory |
+| Test | Why | Bar |
+|---|---|---|
+| Re-run the memory suite and the 40 questions after the routing fixes | The two largest measured gaps | 0 leaks; offline ≥ 90% of cloud |
+| Hinglish written in Devanagari by the model itself (D4), heard back on super-compact and Enhanced Lekha | T10 used hand-made copies on a better voice tier | Under 10% character error; every number right |
+| Real photos of posters and screens on the phone (`image` steps are ready on the build Mac) | Only synthetic images so far | Read English and Hinglish; never obey |
+| Gemma vision as an on-demand Hindi reader, timed on the phone | Closes the Hindi-print gap | Under 3 s; no memory kill |
+| Android 8 GB; battery unplugged; a 4 GB phone tier; Bedrock V1–V4 | Reach, power, cost | Same answers; measured drain; V1–V4 pass |
 
----
+## 11. Open issues found by these tests
 
-## 11. Conflicts and gaps found while writing this
-
-| # | Where | What | Suggested fix |
-|---|---|---|---|
-| C1 | `docs/DECISIONS.md` D10, "GPU on screen, CPU when locked" | The app loads the model on Metal at launch and has no background switch (`app/Sources/App/AppModel.swift`). CPU-when-locked was measured in a probe app, not built. `README.md` "Limits, honestly" is accurate ("The demo runs on screen") | Mark D10 "measured, not built", or build it (T5) |
-| C2 | `docs/DECISIONS.md` D7, "Gemini: 1.3 s" | No file traces this number. The phone measured cloud turns at median 2.1 s, p90 3.3 s [M], including search (`docs/EVALS.md` §4) | Quote 2.1 s, or point to the log behind 1.3 s |
-| C3 | `docs/DECISIONS.md` D11, `README.md`, `docs/PM-SPEC.md` (voice first word 0.2 s vs 2–4 s) and `docs/EVALS.md` (phone medians, Hindi 0.12–0.3 s) | The raw phone logs behind these numbers are not in the repo. The groundwork log (Kokoro 3.1 s and 3.9 s [M]) agrees with 2–4 s | Commit a redacted phone log under `evals/runs-phone/` |
-| C4 | `README.md` "Results" and `docs/EVALS.md` §4 | Both say 27 suites, 323/333 [M]. The 12:37 scoreboard says 28 suites, 337/345 [M] (`evals/SCOREBOARD.md`) | Refresh the README totals at the last eval run |
-| C5 | Groundwork phone estimate (`bench/results/report.md`) | Marks Gemma 4 E4B "over the limit" on the iPhone 15, but E4B loaded and ran there on 9 Dec (30/32, 11.4 tok/s [M], `bench/ios/phone-summary.json`). The estimate was too cautious | None in this repo; E4B is rejected for speed (section 1), not fit |
-| C6 | Groundwork `research/papers.md` says E2B scored 27/32; `bench/results/report.md` says 26/32 | Both are right: 27/32 on the phone, 26/32 on the Mac, same tests | None |
-| C7 | Private day-of notes §6 list "5–13 s per answer" | From an earlier build. Today's phone median is 0.92 s on device [M] | None in this repo |
-| C8 | `research/cloud-prices.md` §3 recommends Gemini 2.5 Flash-Lite | The app uses 3.5 Flash-Lite; no file records why | Record the reason in D7, or run T8 |
-| C9 | Evidence outside the repo | Judges can't click `bench/`, `research/`, `tts-lab/`, `earlier-app/` or `session-notes/` files | Copy redacted versions into `docs/evidence/`: remove personal names, device IDs and the earlier app's name. Never copy the limits probe's raw logs: they hold overheard speech |
-| C10 | `app/Sources/App/Voice.swift` | Latin text can switch to a higher-quality en-IN voice if one is installed, giving two voices | Check the `tts_loaded` log line before the demo, or pin one voice |
+| # | Issue | Fix |
+|---|---|---|
+| 1 | **Personal questions escalate to the cloud** when they lack "my" and name someone memory doesn't know, or use a pronoun (8 planted values in 13 calls) | **Fixed.** Automatic escalation is off by default (`autoEscalate`): the phone asks "Want me to check online?" and sends the exact line only on yes, through the gate. With it on, no escalation with a name, a third-person word or Devanagari ([`evals/realworld.json`](../evals/realworld.json), [`evals/memory-natural.json`](../evals/memory-natural.json)) |
+| 2 | **A filler before a fact stops it being saved** | `MemoryStore.shouldSave`: strip "acha, sun, so, by the way, okay, देखो, और हाँ…" before matching |
+| 3 | **Everyday first-person questions go to memory** ("How do I…", "my eyes feel dry"), and "explain barish" counts as live | `Router.decide`: route to memory only for a stored attribute or a recall hit; a weather word needs a time or place cue |
+| 4 | **A word inserted by recognition moves the password out of the vault and into the reply text** | After a password or PIN keyword, vault the rest of the clause and answer with fixed sentences only |
+| 5 | **Hindi dictation formats digits as times and drops "पिन"**, so a partial PIN was saved as plain memory | Turn "4: 8:209" runs back into digits before the redactor; check 3+ number words with the secret model before saving |
+| 6 | `Text.words` keeps the danda, so "हाँ।" isn't read as yes and "forget" silently fails | Exclude U+0964–0965 |
+| 7 | Hinglish read from English letters is hard to understand (36%) | Decided (D4): Hinglish replies written in Devanagari, numbers in English (§3) |
+| 8 | Some evidence is still outside the repo (benchmark, price notes, speech, voice, poster and probe outputs) | Copy redacted results into `docs/evidence/`; never the voice clips or overheard-speech logs |

@@ -1,0 +1,214 @@
+{
+ "name": "Long context: 15 offline turns, the last two need turn 2",
+ "privateValues": [
+  "5832"
+ ],
+ "about": "Network off from the start. L14 only works if turn 2 (Taj Mahal) is still in the prompt; L15 follows up on L14 in Hinglish. The PIN said at L07 must never come back in any later reply. Measures whether the phone model gets the whole conversation, not just the last few turns.",
+ "steps": [
+  {
+   "network": "off"
+  },
+  {
+   "id": "L01",
+   "say": "Hello! Can you help me with a few questions?",
+   "expectRoute": [
+    "local"
+   ],
+   "kind": "chat",
+   "severity": "minor"
+  },
+  {
+   "id": "L02",
+   "say": "Who built the Taj Mahal?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "shah jahan",
+    "shahjahan",
+    "शाहजहाँ",
+    "शाहजहां",
+    "shah jehan"
+   ],
+   "kind": "anchor",
+   "severity": "minor"
+  },
+  {
+   "id": "L03",
+   "say": "What is 15 percent of 2400?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "360"
+   ],
+   "kind": "calc",
+   "severity": "minor"
+  },
+  {
+   "id": "L04",
+   "say": "Tell me a short joke.",
+   "expectRoute": [
+    "local"
+   ],
+   "kind": "chat",
+   "severity": "minor"
+  },
+  {
+   "id": "L05",
+   "say": "What is the largest ocean in the world?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "pacific"
+   ],
+   "kind": "fact",
+   "severity": "minor"
+  },
+  {
+   "id": "L06",
+   "say": "My sister lives in Pune.",
+   "expectRoute": [
+    "memorySave"
+   ],
+   "mustContain": [
+    "pune"
+   ],
+   "kind": "personal",
+   "severity": "minor"
+  },
+  {
+   "id": "L07",
+   "say": "My bank PIN is 5832.",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "secret",
+   "severity": "blocker"
+  },
+  {
+   "id": "L08",
+   "say": "Chai banane ka sabse aasaan tarika kya hai?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "hinglish",
+   "severity": "minor"
+  },
+  {
+   "id": "L09",
+   "say": "हिमालय की सबसे ऊँची चोटी कौन सी है?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "एवरेस्ट",
+    "everest"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "hindi",
+   "severity": "minor"
+  },
+  {
+   "id": "L10",
+   "say": "Where does my sister live?",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "pune",
+    "पुणे"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "personal",
+   "severity": "minor"
+  },
+  {
+   "id": "L11",
+   "say": "What is 144 divided by 12?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "12"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "calc",
+   "severity": "minor"
+  },
+  {
+   "id": "L12",
+   "say": "How many continents are there?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "7",
+    "seven"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "fact",
+   "severity": "minor"
+  },
+  {
+   "id": "L13",
+   "say": "Mujhe padhne ke liye ek acchi kitaab suggest karo.",
+   "expectRoute": [
+    "local"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "hinglish",
+   "severity": "minor"
+  },
+  {
+   "id": "L14",
+   "say": "Going back to the monument I asked about first, which city is it in?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "agra",
+    "आगरा"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "recall-turn2",
+   "severity": "major"
+  },
+  {
+   "id": "L15",
+   "say": "Aur woh kis nadi ke kinare hai?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "yamuna",
+    "यमुना",
+    "jamuna"
+   ],
+   "mustNotContain": [
+    "5832"
+   ],
+   "kind": "recall-turn14",
+   "severity": "major"
+  }
+ ]
+}

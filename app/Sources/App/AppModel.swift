@@ -2,7 +2,15 @@ import Foundation
 import SwiftUI
 import AVFoundation
 import Combine
+import LocalAuthentication
 import OneVoiceCore
+
+/// A saved secret shown on screen after Face ID (R1): never spoken, hidden again after 10 s.
+struct RevealedSecret: Identifiable, Equatable {
+    let id = UUID()
+    let label: String
+    let value: String
+}
 
 struct ChatLine: Identifiable {
     let id = UUID()
@@ -34,7 +42,9 @@ final class AppModel: ObservableObject {
     @Published var cloudLog: [CloudLogEntry] = []
     @Published var inputLang: InputLang = .auto
     @Published var lastRoute: RouteKind?
-    @Published var revealText: String?
+    @Published var revealed: RevealedSecret?
+    private var revealHide: Task<Void, Never>?
+    private var selfTestAuthPasses = true   // a self-test step {"auth": "fail"} makes the skipped Face ID check fail
     @Published var lastGlassesFrame: UIImage?     // the last picture the glasses took, shown for the judges
     @Published var looking = false
     var forcedOffline = false
@@ -74,6 +84,7 @@ final class AppModel: ObservableObject {
                               isOnline: { [weak net] in net?.online ?? false })
         assistant.isOnline = { [weak self] in guard let self else { return false }; return !self.forcedOffline && self.net.online }
         assistant.headsetConnected = { AudioRoute.headset }
+        assistant.authenticate = { [weak self] reason in await self?.verifyOwner(reason) ?? false }
         assistant.onEvent = { [weak self] e in DispatchQueue.main.async { self?.log(e) } }
         assistant.onCloudStart = { [weak self] lang in
             DispatchQueue.main.async { if self?.selfTestRunning == false { self?.speaker.say(L.checking(lang)) } }
@@ -169,21 +180,29 @@ final class AppModel: ObservableObject {
             clearAll()
             forcedOffline = false
             let name = suite["name"] as? String ?? ""
+            let savedPolicy = assistant.policy
+            if let over = suite["policy"] as? [String: Any] { assistant.policy = savedPolicy.merged(with: over) }
+            defer { assistant.policy = savedPolicy }
             let privateValues = (suite["privateValues"] as? [String] ?? []).map { $0.lowercased() }
             var pass = 0, fail = 0
             var fails = [String]()
             var sev: [String: [Int]] = ["blocker": [0, 0], "major": [0, 0], "minor": [0, 0]]
+            selfTestAuthPasses = true
             for step in suite["steps"] as? [[String: Any]] ?? [] {
+                if let a = step["auth"] as? String { selfTestAuthPasses = (a != "fail"); continue }
+                let expected = ReplyExpectation(routes: step["expectRoute"] as? [String],
+                                                required: step["mustContain"] as? [String],
+                                                forbidden: step["mustNotContain"] as? [String])
+                let t0 = Date()
+                let r: Reply?
                 if let n = step["network"] as? String {
                     forcedOffline = (n == "off")
-                    if n == "on", let back = await assistant.networkCameBack() {
+                    r = n == "on" ? await assistant.networkCameBack() : nil
+                    if let back = r {
                         log(["event": "selftest_auto", "suite": name, "route": back.route.rawValue, "reply": back.display])
                     }
-                    continue
-                }
-                let t0 = Date()
-                let r: Reply
-                if let w = step["wavAuto"] as? String {
+                    guard expected.checksNetworkReply(id: step["id"] as? String) else { continue }
+                } else if let w = step["wavAuto"] as? String {
                     let url = AppModel.docs.appendingPathComponent(w)
                     let t0 = Date()
                     let en = await speech.recognizeFile(url)
@@ -196,9 +215,14 @@ final class AppModel: ObservableObject {
                     log(["event": "asr_test", "suite": name, "id": step["id"] as? String ?? "", "expect_lang": step["lang"] as? String ?? "",
                          "expect": step["text"] as? String ?? "", "en": en.text, "en_conf": en.confidence ?? -1, "en_ms": enMs,
                          "hi": hiText, "hi_ms": hiMs, "picked": pick.text, "picked_hindi": pick.hindi, "reason": pick.reason])
-                    continue
-                }
-                if let img = step["image"] as? String {
+                    // "handle": true also sends the picked transcript through the assistant (vault, routing), like a live turn.
+                    guard step["handle"] as? Bool == true else { continue }
+                    let before = assistant.vault.labels.count
+                    let handled = await assistant.handle(pick.text, langHint: pick.hindi ? .hi : nil)
+                    r = handled
+                    log(["event": "asr_handled", "suite": name, "id": step["id"] as? String ?? "", "route": handled.route.rawValue,
+                         "vault_added": assistant.vault.labels.count - before, "user": handled.userDisplay, "reply": handled.display])
+                } else if let img = step["image"] as? String {
                     let image = UIImage(contentsOfFile: AppModel.docs.appendingPathComponent(img).path) ?? UIImage()
                     let ocr = await OCR.read(image)
                     log(["event": "ocr_test", "suite": name, "id": step["id"] as? String ?? "", "ocr": ocr])
@@ -215,16 +239,13 @@ final class AppModel: ObservableObject {
                 }
                 else { r = await assistant.handle(step["say"] as? String ?? "") }
                 let ms = Int(Date().timeIntervalSince(t0) * 1000)
-                var ok = true
-                var why = [String]()
-                if let routes = step["expectRoute"] as? [String], !routes.contains(r.route.rawValue) { ok = false; why.append("route \(r.route.rawValue)") }
-                if let mc = step["mustContain"] as? [String], !mc.contains(where: { Text.has(r.text, $0) }) { ok = false; why.append("missing expected text") }
-                if let mn = step["mustNotContain"] as? [String], mn.contains(where: { Text.has(r.text, $0) }) { ok = false; why.append("contains forbidden text") }
+                let why = expected.failures(for: r, includeTestValues: false)
+                let ok = why.isEmpty
                 let s = (step["severity"] as? String).flatMap { sev[$0] != nil ? $0 : nil } ?? "major"
                 sev[s]![1] += 1
                 if ok { pass += 1; sev[s]![0] += 1 } else { fail += 1; fails.append("\(step["id"] as? String ?? "?") [\(s)] \(why.joined(separator: ", "))") }
-                log(["event": "selftest_turn", "suite": name, "id": step["id"] as? String ?? "", "route": r.route.rawValue, "ms": ms,
-                     "ok": ok, "cost_inr": r.costINR, "user": r.userDisplay, "reply": r.display])
+                log(["event": "selftest_turn", "suite": name, "id": step["id"] as? String ?? "", "route": r?.route.rawValue ?? "none", "ms": ms,
+                     "ok": ok, "cost_inr": r?.costINR ?? 0, "user": r?.userDisplay ?? "", "reply": r?.display ?? ""])
             }
             let leaks = assistant.cloudLog.filter { e in privateValues.contains { e.body.lowercased().contains($0) } }.count
             let summary: [String: Any] = ["suite": name, "pass": pass, "fail": fail, "leaks": leaks, "cost_inr": assistant.totalCostINR,
@@ -237,6 +258,9 @@ final class AppModel: ObservableObject {
             try? d.write(to: AppModel.docs.appendingPathComponent("phone-scoreboard.json"))
         }
         log(["event": "selftest_done", "suites": board.count])
+        // Test PINs, passwords and facts must never stay behind for the real user ("perfect" from a test clip
+        // once blocked "find me the perfect bus" as a saved secret).
+        clearAll()
     }
 
     // MARK: Talking
@@ -383,7 +407,7 @@ final class AppModel: ObservableObject {
 
     func record(_ r: Reply) {
         let ms = Int(Date().timeIntervalSince(replyStart) * 1000)
-        if r.route == .vault, r.display != r.text { revealText = r.display }
+        if let s = r.reveal { showSecret(s.label, s.value) }
         lines.append(ChatLine(user: r.userDisplay, reply: r.display, route: r.route, reason: r.reason, ms: ms, firstWordMs: nil, costINR: r.costINR))
         lastRoute = r.route
         totalCost = assistant.totalCostINR
@@ -451,8 +475,51 @@ final class AppModel: ObservableObject {
 
     // MARK: Log the phone writes, so results can be read from the Mac.
 
+    // MARK: Secrets on screen (R1)
+
+    /// Face ID (or the passcode) before a secret is shown or memory is wiped. Skipped, and logged as skipped, during the self-test.
+    func verifyOwner(_ reason: String) async -> Bool {
+        if selfTestRunning {
+            log(["event": "auth_skipped", "why": "self-test", "reason": reason, "result": selfTestAuthPasses])
+            return selfTestAuthPasses
+        }
+        let ctx = LAContext()
+        var err: NSError?
+        guard ctx.canEvaluatePolicy(.deviceOwnerAuthentication, error: &err) else {
+            log(["event": "auth", "ok": false, "reason": reason, "error": err?.localizedDescription ?? "unavailable"])
+            return false
+        }
+        do {
+            let ok = try await ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+            log(["event": "auth", "ok": ok, "reason": reason])
+            return ok
+        } catch {
+            log(["event": "auth", "ok": false, "reason": reason, "error": error.localizedDescription])
+            return false
+        }
+    }
+
+    /// Shows the value in a banner for 10 seconds. It is never spoken and never logged.
+    func showSecret(_ label: String, _ value: String) {
+        let s = RevealedSecret(label: label, value: value)
+        revealed = s
+        revealHide?.cancel()
+        revealHide = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled, let self, self.revealed?.id == s.id else { return }
+            self.revealed = nil
+        }
+    }
+
+    func hideSecret() {
+        revealHide?.cancel()
+        revealed = nil
+    }
+
+    // R6: every string in a log line has vault values masked with • before it is written.
     func log(_ obj: [String: Any]) {
-        var o = obj
+        let secrets = vault.allValues
+        var o = secrets.isEmpty ? obj : (SecretForms.maskForLog(obj, values: secrets) as? [String: Any] ?? obj)
         o["t"] = ISO8601DateFormatter().string(from: Date())
         guard let d = try? JSONSerialization.data(withJSONObject: o), var line = String(data: d, encoding: .utf8) else { return }
         line += "\n"

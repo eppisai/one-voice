@@ -1,7 +1,7 @@
 # Offline Whisper (WhisperKit) setup: Hindi, English and Hinglish
 
-Speech-to-text runs fully on the phone with WhisperKit 1.2.0 (Core ML Whisper). Apple's
-on-device recognizer has no offline Hindi, so Whisper is the Hindi path. Nothing in this path
+Speech-to-text runs fully on the phone. Hindi goes first to Apple's on-device Hindi dictation
+(iOS 26); WhisperKit 1.2.0 (Core ML Whisper) is the fallback when dictation is unavailable. Nothing in this path
 talks to a server: models and tokenizer are local files, and WhisperKit's downloader is off.
 
 ## Models (on the Mac in `one-voice/models/whisper/`, git-ignored)
@@ -57,7 +57,7 @@ let (hi, _)      = try await stt.transcribe(samples: pcm, sampleRate: 48_000, la
 ```
 
 `samples` is mono Float PCM; any sample rate is resampled to 16 kHz inside.
-Source: `app/Sources/WhisperTranscriber.swift` (an `actor`, so calls are serialized).
+Source: `app/Sources/App/WhisperTranscriber.swift` (an `actor`, so calls are serialized).
 
 ## XcodeGen `project.yml`
 
@@ -74,9 +74,8 @@ targets:
         product: WhisperKit
 ```
 
-The current `app/project.yml` compiles only `Sources/App`, so `app/Sources/WhisperTranscriber.swift`
-is not built yet. Either move it into `app/Sources/App/` or add `- path: Sources/WhisperTranscriber.swift`
-under the target's `sources`, together with the package lines above, then re-run `xcodegen`.
+`app/project.yml` already has these package lines, and `app/Sources/App/WhisperTranscriber.swift` is
+compiled with the app target. Re-run `xcodegen` after changing them.
 
 WhisperKit 1.2.0 needs iOS 16+ and pulls in only `swift-argument-parser` (its tokenizer and hub
 code are now inside its own `ArgmaxCore` target; swift-transformers is no longer a dependency).
@@ -114,7 +113,7 @@ Times are per clip, steady state (second run), including language detection.
 | Clip (spoken) | turbo (626 MB) | small (483 MB) |
 |---|---|---|
 | EN "Please set an alarm for seven thirty tomorrow morning and remind me to call my mother." (5.3 s) | en, 0.75 s: "Please set an alarm for 7.30 tomorrow morning and remind me to call my mother." | en, 0.23 s: same text |
-| HI "मेरा नाम अमन है और मुझे चाय पसंद है" (2.7 s) | hi, 0.91 s: "मेरा नाम अमन है और मुझे चाय पसंद है." (exact) | hi, 0.40 s: "मेरा नाम आमन है, और मुझे चाई पसन्द है." |
+| HI "मेरा नाम ‹नाम› है और मुझे चाय पसंद है" (2.7 s; the name is redacted) | hi, 0.91 s: "मेरा नाम ‹नाम› है और मुझे चाय पसंद है." (exact) | hi, 0.40 s: "मेरा नाम ‹नाम, one vowel wrong› है, और मुझे चाई पसन्द है." |
 | Hinglish typed in Latin, "Aaj Bengaluru mein mausam kaisa hai?" (2.1 s) | hi, 0.83 s: "आज बेंगलरुमीन मोसम केस है." | hi, 0.31 s: "आज भेंगलरु मीन मोसम के सहें" |
 | Same Hinglish typed in Devanagari for Lekha (2.1 s) | hi, 0.86 s: "आज बेंगलोरू में मौसम कैसा है?" | hi, 0.32 s: "आज भेंगलुरू में मोसम कैसा है?" |
 | Code-mixed "कल सुबह सात बजे का alarm set कर दो" (2.4 s) | hi, 0.91 s: "कल सुबह साथ बजे का अलार्म सेट कर दो." | hi, 0.42 s: "अगर सुबह साथ बजे का अलार्म सेख कर दो" |

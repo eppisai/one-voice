@@ -31,6 +31,14 @@ public protocol CloudService: AnyObject {
 
 public enum CloudError: Error { case timeout, http(Int, String), noKey, empty, partial([CloudLogEntry], Double, String) }
 
+extension CloudError {
+    /// R5: the live search failed or came back empty while the network was up. We say so; we never let the model guess.
+    public var isSearchFailure: Bool {
+        if case .partial(_, _, let why) = self { return why.hasPrefix("search") }
+        return false
+    }
+}
+
 /// The single exit: the only code in the app that opens a network connection.
 /// Serper for live search (our own code builds the query), Gemini Flash-Lite for the short answer.
 public final class GeminiSerperCloud: CloudService {
@@ -66,7 +74,9 @@ public final class GeminiSerperCloud: CloudService {
         var cost = 0.0
         var context = ""
 
-        if q.needsSearch && !serperKey.isEmpty {
+        if q.needsSearch {
+            // R5: a live question with no search behind it would be answered from the model's memory as if live.
+            guard !serperKey.isEmpty else { throw CloudError.partial([], 0, "search unavailable: no key") }
             let t0 = Date()
             let body: [String: Any] = ["q": q.query, "gl": "in", "num": 5]
             let data = try JSONSerialization.data(withJSONObject: body)
@@ -83,6 +93,10 @@ public final class GeminiSerperCloud: CloudService {
                                       latencyMs: Int(Date().timeIntervalSince(t0) * 1000), ok: code == 200, note: "live search"))
             if code == 200, let js = try? JSONSerialization.jsonObject(with: resp) as? [String: Any] {
                 context = Self.snippets(js)
+            }
+            // No usable results: don't ask Gemini (it would invent a "live" answer). The search stays logged and paid for.
+            if context.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                throw CloudError.partial(logs, cost, code == 200 ? "search returned nothing" : "search failed: http \(code)")
             }
         }
 

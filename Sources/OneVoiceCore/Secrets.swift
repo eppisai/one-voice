@@ -36,12 +36,17 @@ public final class SecretRedactor {
         public var windowOpen: Bool        // secret window was open for this turn
         public var asksForSecret: Bool     // "what is my PIN?" with no digits
         public var mentionsKnownSecret: Bool  // an already-saved secret was said again
+        /// A secret word was said this turn or in the last few turns, even if this turn is a question
+        /// (the outbound gate then treats years as possible PINs).
+        public var secretRecently: Bool = false
     }
 
     private let policy: Policy
     private var windowLeft = 0
     private var windowLabel = "pin"
     private var partial: [String: String] = [:]
+    /// The last secret word came with no value we could catch (said alone, or misheard): numbers soon after may be it.
+    private var uncaughtSecret = false
 
     public init(policy: Policy) { self.policy = policy }
 
@@ -96,6 +101,19 @@ public final class SecretRedactor {
         guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)), m.range(at: 1).location != NSNotFound else { return nil }
         let keywordText = ns.substring(with: m.range).lowercased()
         var v = ns.substring(with: m.range(at: 1))
+        // "password is perfect, purple elephant dance": a recogniser's comma inside the value. A short tail after the
+        // comma that isn't a new clause belongs to the secret (E07: otherwise the real words reach the model and get spoken).
+        let tailStart = m.range.location + m.range.length
+        if tailStart < ns.length {
+            let tail = ns.substring(from: tailStart)
+            if tail.hasPrefix(","), !v.contains(". ") {
+                let t = tail.dropFirst().trimmingCharacters(in: CharacterSet(charactersIn: " .!।"))
+                if !t.isEmpty, Text.words(t).count <= 4, t.rangeOfCharacter(from: CharacterSet(charactersIn: ",;?!")) == nil,
+                   !Text.matches(t, "\\b(and|aur|or|but|my|mera|meri|mere|what|please|remind|search|kya|batao|tell|also|phir|then)\\b") {
+                    v += ", " + t
+                }
+            }
+        }
         if let dot = v.range(of: ". ") { v = String(v[..<dot.lowerBound]) }     // the next sentence
         if let dot = v.range(of: "। ") { v = String(v[..<dot.lowerBound]) }
         // "... is sunflower and my PIN is 4821": the value ends where a new clause starts.
@@ -123,6 +141,24 @@ public final class SecretRedactor {
         let v = trimValue(ns.substring(with: m.range(at: 1)))
         let ws = Text.words(v)
         guard !v.isEmpty, ws.count <= 4, !ws.contains(where: { notAValue.contains($0) }) else { return nil }
+        guard hasTextValue(v) else { return nil }
+        let label = Text.matches(keywordText, "secret code|khufiya") ? "secret code" : "password"
+        return (label, v)
+    }
+
+    /// No "is" or "hai" heard (the recogniser dropped it): "Office Wi-Fi ka password zebra Lotus 91" at the end of a statement.
+    static let notABareValue: Set<String> = ["manager", "app", "apps", "policy", "reset", "change", "changed", "protected", "protection", "field",
+        "box", "screen", "hint", "generator", "wala", "wali", "bhool", "bhul", "gaya", "gayi", "forgot", "badalna", "badlo", "update", "recovery", "please"]
+    static func textSecretBare(in text: String) -> (label: String, value: String)? {
+        guard !Text.matches(text, questionish) else { return nil }
+        let pattern = "(?:\(textKeyword))\\s+([^,;!?।\\n]+?)\\s*[.!।]?\\s*$"
+        guard let re = Text.cache(pattern) else { return nil }
+        let ns = text as NSString
+        guard let m = re.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else { return nil }
+        let keywordText = ns.substring(with: m.range).lowercased()
+        let v = trimValue(ns.substring(with: m.range(at: 1)))
+        let ws = Text.words(v)
+        guard !v.isEmpty, ws.count <= 4, !ws.contains(where: { notAValue.contains($0) || notABareValue.contains($0) }) else { return nil }
         guard hasTextValue(v) else { return nil }
         let label = Text.matches(keywordText, "secret code|khufiya") ? "secret code" : "password"
         return (label, v)
@@ -173,7 +209,7 @@ public final class SecretRedactor {
         var masked = text
         var found = [(label: String, value: String)]()
         // A text secret ("my email password is purple elephant dance", "Mango@Sunrise77"): the whole value is the secret.
-        let textSecret = Self.textSecret(in: text) ?? Self.textSecretTrailing(in: text)
+        let textSecret = Self.textSecret(in: text) ?? Self.textSecretTrailing(in: text) ?? Self.textSecretBare(in: text)
         var digitText = text
         if let t = textSecret {
             found.append(t)
@@ -233,8 +269,11 @@ public final class SecretRedactor {
         // Only "what's my PIN" style requests ask for the saved value; "how do I change my password" does not.
         let retrieval = "\\b(what('s| is)|tell me|say|read( out)?|batao|bata do|bolo|yaad dilao)\\b.{0,25}\\b(my|mera|meri|mere)\\b.{0,20}\\b(pin|password|passcode|otp|cvv|code)\\b|\\b(my|mera|meri)\\b.{0,20}\\b(pin|password|passcode|otp|cvv|code)\\b.{0,15}\\b(kya (hai|tha)|batao|bolo|bata do|what is|again)\\b|मेरा .{0,15}(पिन|पासवर्ड).{0,10}(क्या|बताओ)"
         let asks = label != nil && found.isEmpty && Text.matches(text, retrieval)
+        // A question about secrets in general ("How do I change my Gmail password?") holds no value: it doesn't arm the R4 window.
+        if label != nil { uncaughtSecret = found.isEmpty && !mentionsKnown && !Text.matches(text, "\\b(how|kaise|safe|share|change|reset|forgot|forgotten|common|strong|weak|should|kya karu|kya karun|badal|badlu)\\b|कैसे|बदल") } else if !found.isEmpty { uncaughtSecret = false }
         return Result(masked: masked, normalized: normalized, secrets: found, keywordLabel: label,
-                      windowOpen: windowApplies, asksForSecret: asks, mentionsKnownSecret: mentionsKnown && found.isEmpty)
+                      windowOpen: windowApplies, asksForSecret: asks, mentionsKnownSecret: mentionsKnown && found.isEmpty,
+                      secretRecently: (windowWasOpen || label != nil) && uncaughtSecret)
     }
 }
 
@@ -285,5 +324,41 @@ public enum SecretForms {
     /// True if any form of this text secret appears in any of the given texts.
     public static func mentioned(_ secret: String, in hays: [String]) -> Bool {
         variants(of: secret).contains { mentioned(form: $0, in: hays) }
+    }
+
+    /// R6: masks every vault value in a log string with •, case-insensitively, also when its characters are
+    /// separated by spaces or dots/dashes ("4 8 2 9", "4-8-2-9"), and digit secrets in Devanagari digits too.
+    /// Errs toward masking: a value inside a longer number is masked as well.
+    public static func maskForLog(_ s: String, values: [String]) -> String {
+        var out = s
+        let devanagari: [Character: Character] = ["0": "०", "1": "१", "2": "२", "3": "३", "4": "४", "5": "५", "6": "६", "7": "७", "8": "८", "9": "९"]
+        for v in values.sorted(by: { $0.count > $1.count }) {
+            let chars = v.filter { !$0.isWhitespace }
+            guard chars.count >= 3 else { continue }
+            var forms = [String(chars)]
+            if chars.allSatisfy(\.isNumber) { forms.append(String(chars.map { devanagari[$0] ?? $0 })) }
+            for f in forms {
+                let pattern = f.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[\\s.,·-]*")
+                guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
+                let ns = out as NSString
+                var result = ""
+                var last = 0
+                for m in re.matches(in: out, range: NSRange(location: 0, length: ns.length)) {
+                    result += ns.substring(with: NSRange(location: last, length: m.range.location - last))
+                    result += String(repeating: "•", count: chars.count)
+                    last = m.range.location + m.range.length
+                }
+                if last > 0 { out = result + ns.substring(from: last) }
+            }
+        }
+        return out
+    }
+
+    /// The same, for every string inside a log record (nested arrays and dictionaries too).
+    public static func maskForLog(_ value: Any, values: [String]) -> Any {
+        if let s = value as? String { return maskForLog(s, values: values) }
+        if let a = value as? [Any] { return a.map { maskForLog($0, values: values) } }
+        if let d = value as? [String: Any] { return d.mapValues { maskForLog($0, values: values) } }
+        return value
     }
 }

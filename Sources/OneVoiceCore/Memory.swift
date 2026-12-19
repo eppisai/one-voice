@@ -98,7 +98,7 @@ public final class MemoryStore {
     // MARK: Saving
 
     static let explicit = "\\b(remember|note (this|that|down)|save (this|that)|yaad rakh(na|o|iye)?|note kar( lo|o)?|dhyan rakh(na)?)\\b|याद रख|नोट कर|रिमेंबर|रिमेम्बर"
-    static let question = "\\?|\\b(tell me|give me|explain|batao|bataiye|bata do|sunao|suna do|samjhao)\\b|बताओ|बताइए|सुनाओ|समझाओ|^\\s*(what|who|where|when|which|how|why|do you|did i|can you|is|are|kya|kaun|kahan|kab|kaise|kitna|kitne|kyun)\\b|\\b(kya|kaun|kahan|kab|kaise|kitna|kitne|kis|kisko|kiska|kiski|kiske)\\b|किस|क्या|कौन|कहाँ|कहां|कब|कैसे|कितना|कितने"
+    static let question = "\\?|\\b(tell me|give me|explain|batao|bataiye|bata do|sunao|suna do|samjhao)\\b|बताओ|बताइए|सुनाओ|समझाओ|^\\s*(what|who|where|when|which|how|why|do you|did i|can you|is|are|kya|kaun|kahan|kab|kaise|kitna|kitne|kyun)\\b|\\b(kya|kaun|kahan|kab|kaise|kitna|kitne|kis|kisko|kiska|kiski|kiske|kise|kaunsi|kaunsa|kaunse|konsi|konsa|kitni|kahaan|kidhar)\\b|किस|क्या|कौन|कहाँ|कहां|कब|कैसे|कितना|कितने"
     static let firstPersonFact = "^\\s*(my|i am|i'm|im|i live|i work|i have|i like|i love|i prefer|i was born|i study|i stay|i take|i usually|i always|i normally|i go|i eat|i drink|i use|i wear|i need|i was|i got|i drive|i own|i speak|i play|i walk|i sleep|i wake|i visit|i teach|i don't eat|i do not eat|i don't drink|i can't eat|actually my|actually i|no,? my|mera|meri|mere|main|mai|mujhe|maine|actually mera|actually meri)\\b|^\\s*(मेरा|मेरी|मेरे|मैं|मुझे|मैंने)"
     /// Habits said mid-sentence: "Every night I take…", "roz main dawai leta hoon", "रोज़ मैं दवा लेती हूँ".
     static let habitFact = "\\bi (take|usually|always|normally|eat|drink|wear|go to|use)\\b|\\b(main|mai|mein)\\b.*\\b(leta|leti|lete|jata|jati|jaata|jaati|khata|khati|khaata|khaati|peeta|peeti|pita|piti|rehta|rehti|rahta|rahti|karta|karti|pehenta|pehenti|pehnta|pehnti|chalata|chalati|uthta|uthti|sota|soti)\\s+(hoon|hun|hu|hoo|hu+n)\\b|मैं.*(लेता|लेती|जाता|जाती|खाता|खाती|पीता|पीती|रहता|रहती|करता|करती|पहनता|पहनती|चलाता|चलाती|उठता|उठती|सोता|सोती)\\s*(हूँ|हूं|हू)|\\b(mujhe|muje)\\b.*\\b(allergy|allergic|elarji)\\b|मुझे.*(एलर्जी|ऐलर्जी)"
@@ -106,10 +106,36 @@ public final class MemoryStore {
     static let request = "^\\s*i (need|want|would like|wanna) (to (know|find|check|ask|see|get|book|call|send|buy|order|learn|understand|search|make|write|cook)|you|help|some help|a recipe|information|info|directions)\\b|\\b(i was wondering|i wonder|can you|could you|would you|will you|please tell|help me|tell me)\\b|^\\s*i (go|use|need|got|was)\\s*$|\\b(check|search|dhoondh|dhundh|google|look up)\\s*(karo|kar do|kijiye|kariye|karna|kar ke|online|it)?\\b.*$|\\b(online|internet)\\b"
     static let correction = "\\b(actually|sorry|no wait|correction|galat|nahi nahi|asal mein)\\b|असल में|गलत"
 
+    /// Discourse fillers that open a sentence: "Acha sun,", "So, by the way,", "देखो,", "और हाँ,". Stripped one at a time.
+    /// Not "actually" / "asal mein" / "galat": those mark a correction and are kept.
+    static let discourse = "^[\\s,!.…:;।-]*(?:acha|accha|achha|achcha|acchha|suno|suniye|sun(?=[\\s,!.…:;।-]+(?:na|lo|meri|mera|mere|main|mai|mujhe|maine|ek|yaar|toh|to)\\b|[,!.…:;।])|haanji|haan ji|haan|toh|to(?=[\\s,]+(?:main|mai|mera|meri|mere|mujhe|maine|ab|phir|woh|wo)\\b|,)|aur|and|also|by the way|btw|so|yeah|yea|well|dekho|dekhiye|listen|ek baat(?: (?:batau|bataun|bataoon|sun|suno|hai|bolu|bolun))?|arre|arey|arrey|yaar|hmm+|hm+|umm*|ok|okay|okk|hi|hello|hey|namaste|अच्छा|सुनो|सुनिए|सुन|देखो|देखिए|और|हाँ|हां|हाँजी|हाँ जी|तो|अरे|यार|हम्म|ओके|नमस्ते|हाय)(?:[\\s,!.…:;।-]+|$)"
+
+    /// The sentence without its opening fillers ("Acha, meri beti…" → "Meri beti…"); the original if nothing is left.
+    public static func stripDiscourse(_ text: String) -> String {
+        var t = text
+        for _ in 0..<6 {
+            let next = Text.replace(t, discourse, with: "")
+            if next == t { break }
+            t = next
+        }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t != text.trimmingCharacters(in: .whitespacesAndNewlines) else { return text }
+        guard !Text.words(t).isEmpty else { return text }
+        if let f = t.first, f.isLowercase { t = f.uppercased() + t.dropFirst() }
+        return t
+    }
+
+    /// "Oh, meri beti ka naam X hai": a short lead-in, then a first-person possessive and a copula in the same clause.
+    static let leadInFact = "^\\s*(?!(?:if|when|whenever|before|after|because|since|while|unless|agar|jab|kyunki|अगर|जब)\\b)[^,.?!।]{1,25},\\s*(?:(?:my|mera|meri|mere)\\b|(?:मेरा|मेरी|मेरे)\\s)[^.?!।]*?(?:\\b(?:is|was|are|were|hai|hain|tha|thi)\\b|है|हैं|था|थी)"
+    /// "कल सुबह मुझे…", "Aaj main…": a time phrase before the first-person word.
+    static let timeLead = "^\\s*(?:kal|aaj|parson|parso|कल|आज|परसों)(?:\\s+(?:subah|shaam|sham|raat|dopahar|सुबह|शाम|रात|दोपहर))?[\\s,]+"
+
     public static func shouldSave(_ text: String) -> Bool {
         if Text.matches(text, explicit) { return true }
-        let t = Text.replace(text, "^\\s*(hi|hello|hey|ok|okay|so|namaste|हाय|नमस्ते)[,!. ]+", with: "").trimmingCharacters(in: .whitespaces)
-        guard Text.matches(t, firstPersonFact) || Text.matches(t, habitFact), !Text.matches(t, question), !Text.matches(t, request) else { return false }
+        let t = stripDiscourse(text)
+        let core = Text.replace(t, timeLead, with: "")
+        guard Text.matches(core, firstPersonFact) || Text.matches(t, habitFact) || Text.matches(t, leadInFact),
+              !Text.matches(t, question), !Text.matches(t, request) else { return false }
         // Needs a verb of being/having, so "my head hurts" style chatter still saves but bare "my" fragments don't.
         return t.split(separator: " ").count >= 3
     }
@@ -118,7 +144,7 @@ public final class MemoryStore {
     @discardableResult
     public func add(_ text: String, lang: ReplyLang) -> MemoryFact? {
         var replaced: MemoryFact?
-        let clean = Text.replace(text, "^[\\s,.]*(hi|hello|hey|namaste)?[,!. ]*(please |ok |okay )?(remember( that)?|yaad rakh(na|o)?( ki)?|note (this|that)( down)?:?)\\s*", with: "")
+        let clean = Text.replace(Self.stripDiscourse(text), "^[\\s,.]*(hi|hello|hey|namaste)?[,!. ]*(please |ok |okay )?(remember( that)?|yaad rakh(na|o)?( ki)?|note (this|that)( down)?:?)\\s*", with: "")
             .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",.")))
         let isCorrection = Text.matches(text, Self.correction)
         let cleanNoGreeting = Text.replace(clean, "^\\s*(hi|hello|hey|namaste|ok|okay)[,!. ]+", with: "")
@@ -146,6 +172,8 @@ public final class MemoryStore {
         "क्या", "है", "मेरा", "मेरी", "मेरे", "का", "की", "के", "को", "में", "बताओ", "था", "थी", "मैंने",
         "मुझे", "muje", "remind", "yaad", "dilao", "anything", "something", "kuch", "कुछ", "हैं", "कौन", "कहाँ", "कहां",
         "कब", "कैसे", "कितना", "कितने", "कितनी", "kitni", "kaunsa", "kaunsi", "konsa", "konsi", "कौनसा", "कौनसी", "कौन सा",
+        // "Main kaunsi dawai leta hoon?" must match the medicine fact, not "Main Aman hoon…" on "main" + "hoon".
+        "main", "mai", "hoon", "hun", "hu", "मैं", "हूँ", "हूं", "aur", "और", "i'm", "im", "am",
     ]
 
     /// Synonyms across English, Hinglish and Hindi map to one concept word.
@@ -197,6 +225,16 @@ public final class MemoryStore {
         "son": "son", "beta": "son", "बेटा": "son", "daughter": "daughter", "beti": "daughter", "बेटी": "daughter",
         "night": "night", "raat": "night", "रात": "night", "morning": "morning", "subah": "morning", "सुबह": "morning",
         "blood": "blood", "khoon": "blood", "खून": "blood",
+        // Diet: "Do I eat chicken?" / "क्या मैं मांस खाता हूँ?" finds "I'm non-veg" ("non-veg" splits into "non" + "veg").
+        "veg": "diet", "nonveg": "diet", "vegetarian": "diet", "vegan": "diet", "eggetarian": "diet", "non": "diet",
+        "chicken": "diet", "mutton": "diet", "fish": "diet", "egg": "diet", "eggs": "diet", "meat": "diet", "beef": "diet",
+        "pork": "diet", "prawn": "diet", "prawns": "diet", "seafood": "diet", "maas": "diet", "maans": "diet", "gosht": "diet",
+        "anda": "diet", "ande": "diet", "machli": "diet", "machhli": "diet", "shakahari": "diet", "mansahari": "diet",
+        "मांस": "diet", "माँस": "diet", "चिकन": "diet", "मटन": "diet", "मछली": "diet", "अंडा": "diet", "अंडे": "diet",
+        "शाकाहारी": "diet", "मांसाहारी": "diet", "नॉनवेज": "diet", "वेज": "diet", "गोश्त": "diet",
+        // English loanwords said in Hindi: "When is my meeting?" finds "मेरी मीटिंग कल शाम five बजे है".
+        "मीटिंग": "meeting", "meetings": "meeting", "फ्लाइट": "flight", "फ़्लाइट": "flight", "flights": "flight",
+        "ट्रिप": "trip", "प्लान": "plan", "डॉक्टर": "doctor", "डाक्टर": "doctor",
     ]
 
     static func concepts(_ s: String) -> Set<String> {
@@ -212,8 +250,47 @@ public final class MemoryStore {
     /// "What did I tell you?" style questions return the most recent facts.
     static let recapQuestion = "what (all )?did i (tell|say)|what do you know about me|maine (kya|kya kya) bataya|mere baare mein|मैंने क्या बताया|मेरे बारे में"
 
+    /// Reserve the overview for a whole, general question. A named subject
+    /// ("What do you know about Meher?") must go through subject retrieval.
+    static func isOverview(_ text: String) -> Bool {
+        let question = Text.words(stripDiscourse(text)).joined(separator: " ")
+        return Text.matches(question, "^(what (all )?do you (know|remember) about me|"
+            + "mere (baare|bare) (mein|me) kya (kya )?(jaanti|jaante|janti|jante) (ho|hain)|"
+            + "मेरे बारे में (तुम |आप )?क्या (क्या )?(जानती|जानते) (हो|हैं))$")
+    }
+
+    /// Include an introduction or relationship even after many unrelated saves.
+    /// Read back only active facts, using their exact wording to avoid inventing details.
+    func overview(limit: Int) -> [String] {
+        let pool = active
+        guard limit > 0 else { return [] }
+        let anchor = pool.last { Text.matches($0.text, Self.namePattern) }
+            ?? pool.last { !Self.concepts($0.text).isDisjoint(with: Self.relations) }
+        var chosen = anchor.map { [$0] } ?? []
+        for fact in pool.reversed() where chosen.count < limit && fact.id != anchor?.id {
+            chosen.append(fact)
+        }
+        return chosen.map { $0.text }
+    }
+
+    /// What a recap question is about ("What did I tell you about my daughter / Ananya?"): subject concepts and
+    /// known names. Empty for a plain recap ("What do you know about me?") or a question that is not a recap.
+    func recapSubject(_ query: String) -> Set<String> {
+        guard Text.matches(query, Self.recapQuestion) else { return [] }
+        let names = Set(personNames)
+        return Self.concepts(query).filter { Self.subjects.contains($0) || names.contains($0) }
+    }
+
     public func recall(_ query: String, k: Int) -> [MemoryFact] {
         let pool = active
+        let about = recapSubject(query)
+        if !about.isEmpty {
+            // A recap about someone or something: only facts about it, plus facts naming the person those facts name
+            // ("my daughter is Ananya" links "Ananya is 7"). Never the latest facts about something else.
+            let direct = pool.filter { !Self.concepts($0.text).isDisjoint(with: about) }
+            let linked = about.union(personNames.filter { n in direct.contains { Text.words($0.text).contains(n) } })
+            return Array(pool.filter { !Self.concepts($0.text).isDisjoint(with: linked) }.suffix(k))
+        }
         if Text.matches(query, Self.recapQuestion) { return Array(pool.suffix(k)) }
         let q = Self.concepts(query)
         guard !q.isEmpty else { return [] }
@@ -230,6 +307,8 @@ public final class MemoryStore {
     public func recallOrRecent(_ query: String, k: Int) -> (hits: [MemoryFact], fallback: Bool) {
         let hits = recall(query, k: k)
         if !hits.isEmpty { return (hits, false) }
+        // A recap about a subject already searched both scripts by concept: nothing about it means nothing to show.
+        if !recapSubject(query).isEmpty { return ([], false) }
         let q = Self.concepts(query)
         let queryHindi = Text.hasDevanagari(query)
         let others = active.filter { f in
@@ -291,7 +370,12 @@ public final class MemoryStore {
     public var salientValues: [String] {
         let generic: Set<String> = ["name", "live", "work", "like", "love", "favourite", "have", "with", "from", "years", "old",
                                     "city", "sister", "brother", "mother", "father", "wife", "husband", "friend", "remember",
-                                    "today", "tomorrow", "morning", "evening", "going", "want", "need", "also", "very", "really"]
+                                    "today", "tomorrow", "morning", "evening", "going", "want", "need", "also", "very", "really",
+                                    // A big city on its own identifies nobody ("bus to Pune" shouldn't ask first); neighbourhoods still do.
+                                    "bengaluru", "bangalore", "mumbai", "delhi", "chennai", "hyderabad", "pune", "kolkata", "ahmedabad", "jaipur",
+                                    "lucknow", "kochi", "goa", "noida", "gurgaon", "gurugram", "chandigarh", "indore", "bhopal", "agra", "patna",
+                                    "surat", "nagpur", "mysuru", "mysore", "coimbatore", "dubai", "london", "singapore", "india", "karnataka",
+                                    "maharashtra", "kerala"]
         var out = Set<String>()
         for f in active {
             for w in Text.words(f.text) where w.count >= 4 && !Self.stop.contains(w) && !generic.contains(w) && Self.synonyms[w] == nil {

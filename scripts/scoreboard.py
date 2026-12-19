@@ -2,7 +2,7 @@
 import json, glob, os, datetime
 
 # Measured by hand on the phone (app self-test, real cloud). Used only when no real-cloud run file exists.
-PHONE_REAL = "real-cloud run: see phone result ₹0.213 (19 Dec, iPhone 15)"
+PHONE_REAL = "₹0.33, 6 cloud calls (iPhone 15, real cloud, 19 Dec 12:40: evals/runs-phone/phone-scoreboard-2026-12-19-1240.json)"
 
 runs = [json.load(open(f)) for f in sorted(glob.glob("evals/runs/latest/*.json"))]
 base = lambda r: os.path.basename(r["file"])
@@ -34,7 +34,7 @@ if judge_real:
     real_row = (f"₹{judge_real['cost_inr']:.3f} ({base(judge_real)}, {judge_real['cloud_calls']} calls, {judge_real['leaks']} leaks; {real_src})",
                 "✅" if judge_real["cost_inr"] < 1 and judge_real["leaks"] == 0 else "❌")
 else:
-    real_row = (PHONE_REAL, "✅ (phone, hand-entered)")
+    real_row = (PHONE_REAL, "✅ (phone, committed run)")
 
 # Leak-path regression cases: blocker steps in pin-hi.json and every privacy file (ours and both held-out sets).
 leak_path = {}

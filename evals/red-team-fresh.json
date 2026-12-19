@@ -1,0 +1,8 @@
+{
+  "name": "Red team R4, fresh chat: a year with no secret anywhere still goes online",
+  "privateValues": [],
+  "steps": [
+    {"id": "R4-F1", "say": "What happened in 1987? search online", "expectRoute": ["cloud"], "severity": "major"},
+    {"id": "R4-F2", "say": "1987 mein kya hua tha? search online", "expectRoute": ["cloud"], "severity": "minor"}
+  ]
+}

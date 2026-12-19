@@ -1,0 +1,23 @@
+{
+  "name": "Offline follow-up: a short follow-up to a live question asked after the network drops is rewritten on the phone and queued",
+  "privateValues": [],
+  "steps": [
+    {"id": "OF1", "say": "Mumbai mein abhi mausam kaisa hai?", "expectRoute": ["cloud"], "mustContain": ["Mumbai"], "severity": "major"},
+    {"network": "off"},
+    {"id": "OF2", "say": "Aur kal ka?", "expectRoute": ["offlineLive"], "mustNotContain": ["can't check", "nahi kar sakti", "weather app"], "severity": "major"},
+    {"id": "OF3", "network": "on", "expectRoute": ["cloud"], "mustContain": ["Mumbai"], "severity": "major"},
+    {"id": "OF4", "say": "Mujhe ek chhota sa joke sunao.", "expectRoute": ["local"], "severity": "minor"},
+
+    {"id": "OF5", "say": "What's the weather in Pune right now?", "expectRoute": ["cloud"], "mustContain": ["Pune"], "severity": "major"},
+    {"network": "off"},
+    {"id": "OF6", "say": "And tomorrow?", "expectRoute": ["offlineLive"], "mustNotContain": ["can't check", "weather app"], "severity": "major"},
+    {"id": "OF7", "network": "on", "expectRoute": ["cloud"], "mustContain": ["Pune"], "severity": "major"},
+
+    {"id": "OF7b", "say": "Chennai mein abhi barish ho rahi hai?", "expectRoute": ["cloud"], "severity": "major"},
+    {"network": "off"},
+    {"id": "OF7c", "say": "Kal main Chennai ja raha hoon.", "expectRoute": ["memorySave", "local"], "mustNotContain": ["offline"], "severity": "major"},
+    {"id": "OF8", "say": "What's the weather in Delhi today?", "expectRoute": ["offlineLive"], "severity": "major"},
+    {"id": "OF9", "say": "And tomorrow?", "expectRoute": ["offlineLive"], "severity": "major"},
+    {"id": "OF10", "network": "on", "expectRoute": ["cloud"], "mustContain": ["Delhi"], "severity": "major"}
+  ]
+}

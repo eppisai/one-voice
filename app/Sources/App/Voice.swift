@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import Speech
 import os
+import OneVoiceCore
 
 /// Hold-to-talk speech input. English and Hinglish use Apple's on-device recogniser (en-IN);
 /// server recognition is never allowed. The raw audio is kept for Whisper (Hindi).
@@ -154,6 +155,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private let synth = AVSpeechSynthesizer()
     private var buffer = ""
     private var streamSpoke = false            // feed(): something of this reply was already spoken
+    /// feed(): this reply turned out to be Hinglish in Latin letters, so its later sentences are spoken from Devanagari too.
+    private var streamHinglish = false
     /// Apple voice for Devanagari (the best installed hi-IN voice, Lekha). Looked up off the main thread:
     /// speechVoices() can block for seconds, and doing that on the main thread got last night's build killed by the watchdog.
     private(set) var voice: AVSpeechSynthesisVoice?
@@ -244,20 +247,28 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     func stop() {
         buffer = ""
         streamSpoke = false
+        streamHinglish = false
         player.stop()
         neural?.cancel()
         synth.stopSpeaking(at: .immediate)
     }
 
     func say(_ text: String) {
+        streamHinglish = false      // a whole reply: decided on its own text, never on an earlier stream
+        say(text, hinglish: false)
+    }
+
+    /// `hinglish`: the reply this text ends was already found to be Hinglish (flush after feed).
+    private func say(_ text: String, hinglish: Bool) {
         let clean = Speaker.clean(text)
         guard !clean.isEmpty else { return }
+        let hg = hinglish || HinglishSpeech.isLatinHinglish(clean)
         var (sentences, rest) = Speaker.splitSentences(clean)
         if !rest.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { sentences.append(rest) }
         if let first = sentences.first, first.count >= 60, let split = Speaker.firstClause(first, minTail: 20) {
             sentences.replaceSubrange(0...0, with: [split.0, split.1])
         }
-        sentences.forEach(speakChunk)
+        sentences.forEach { speakChunk($0, hinglish: hg) }
     }
 
     /// Feed streamed tokens; each finished sentence is spoken immediately.
@@ -265,10 +276,17 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         buffer += token
         let (sentences, rest) = Speaker.splitSentences(buffer)
         buffer = rest
-        for s in sentences { speakChunk(Speaker.clean(s)); streamSpoke = true }
+        for s in sentences {
+            let c = Speaker.clean(s)
+            if HinglishSpeech.isLatinHinglish(c) { streamHinglish = true }
+            speakChunk(c, hinglish: streamHinglish)
+            streamSpoke = true
+        }
         // Nothing spoken yet and the first sentence is still coming: start on its first clause.
         if !streamSpoke, let split = Speaker.firstClause(buffer) {
-            speakChunk(Speaker.clean(split.0))
+            let c = Speaker.clean(split.0)
+            if HinglishSpeech.isLatinHinglish(c) { streamHinglish = true }
+            speakChunk(c, hinglish: streamHinglish)
             buffer = split.1
             streamSpoke = true
         }
@@ -276,16 +294,20 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     func flush() {
         let rest = buffer
+        let hinglish = streamHinglish
         buffer = ""
         streamSpoke = false
-        say(rest)
+        streamHinglish = false
+        say(rest, hinglish: hinglish)
     }
 
-    private func speakChunk(_ text: String) {
+    /// `hinglish`: the Apple hi-IN voice gets a Devanagari copy of the Hindi words (HinglishSpeech); the screen keeps Latin.
+    private func speakChunk(_ text: String, hinglish: Bool) {
         let chunk = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard chunk.contains(where: { $0.isLetter || $0.isNumber }) else { return }
         onWillSpeak?()
-        guard let tts = neural, neuralFailures < 3 else { speakApple(chunk); return }
+        let appleText = hinglish && !Text.hasDevanagari(chunk) ? HinglishSpeech.spoken(chunk) : chunk
+        guard let tts = neural, neuralFailures < 3 else { speakApple(appleText); return }
         let hindi = NeuralTTS.isHindi(chunk)
         let voiceID = hindi && tts.hindiEngine == "piper" ? "piper:priyamvada" : neuralVoiceID
         let g = player.generation
@@ -316,7 +338,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
                     self.neuralFailures += 1
                     self.onLog?(["event": "tts_fallback", "voice": voiceID, "lang": hindi ? "hi" : "en",
                                  "reason": engineFailed ? "audio_engine" : "synthesis", "failures": self.neuralFailures])
-                    if tFirst == nil { self.speakApple(chunk) }
+                    if tFirst == nil { self.speakApple(appleText) }
                     return
                 }
                 self.neuralFailures = 0
@@ -330,8 +352,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     /// Best quality installed Apple voices, chosen off the main thread. Devanagari: the best hi-IN voice
-    /// (premium, then enhanced, then default; Lekha on a tie). Latin text: the same voice, so it stays one
-    /// voice, unless an en-IN voice of strictly higher quality is installed. Also lists every installed
+    /// (premium, then enhanced, then default; Lekha on a tie). Latin text: always the same voice, so it stays one
+    /// voice on every route and language (an en-IN voice is never chosen). Also lists every installed
     /// hi-IN and en-* voice for the log, to show whether a better one can be downloaded in Settings.
     static func pickAppleVoices() -> (hindi: AVSpeechSynthesisVoice?, latin: AVSpeechSynthesisVoice?, installed: [[String: Any]]) {
         let all = AVSpeechSynthesisVoice.speechVoices()

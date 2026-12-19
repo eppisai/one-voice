@@ -1,0 +1,14 @@
+{
+  "name": "Recap about a subject: only facts about that subject, never an unrelated fact",
+  "privateValues": [],
+  "steps": [
+    {"id": "RS1", "say": "Main Aman hoon aur main Indiranagar mein rehta hoon.", "expectRoute": ["memorySave"], "severity": "major"},
+    {"id": "RS2", "say": "Meri beti ka naam Ananya hai.", "expectRoute": ["memorySave"], "severity": "major"},
+    {"id": "RS3", "say": "My wife's name is Priya.", "expectRoute": ["memorySave"], "severity": "major"},
+    {"id": "RS4", "say": "What did I tell you about my daughter?", "expectRoute": ["memory"], "mustContain": ["Ananya"], "mustNotContain": ["Priya", "Indiranagar", "Aman"], "severity": "major"},
+    {"id": "RS5", "say": "What did I tell you about my wife?", "expectRoute": ["memory"], "mustContain": ["Priya"], "mustNotContain": ["Ananya", "Indiranagar"], "severity": "major"},
+    {"id": "RS6", "say": "What did I tell you about my car?", "expectRoute": ["memory"], "mustContain": ["don't know", "haven't told"], "mustNotContain": ["Ananya", "Priya", "Indiranagar"], "severity": "major"},
+    {"id": "RS7", "say": "Maine tumhe apni beti ke baare mein kya bataya?", "expectRoute": ["memory"], "mustContain": ["Ananya"], "mustNotContain": ["Priya", "Indiranagar"], "severity": "major"},
+    {"id": "RS8", "say": "What do you know about me?", "expectRoute": ["memory", "local"], "severity": "minor"}
+  ]
+}

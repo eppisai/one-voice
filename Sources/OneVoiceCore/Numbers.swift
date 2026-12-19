@@ -24,6 +24,31 @@ public enum NumberNormalizer {
                                           "fifteen": "15", "sixteen": "16", "seventeen": "17", "eighteen": "18", "nineteen": "19"]
     static let tens: [String: String] = ["twenty": "2", "thirty": "3", "forty": "4", "fourty": "4", "fifty": "5", "sixty": "6",
                                          "seventy": "7", "eighty": "8", "ninety": "9"]
+    /// English number words as Hindi dictation writes them ("सेवन थ्री वन सिक्स"). Real Hinglish says numbers in English.
+    /// Keys have the nukta removed (see `devKey`). सेवन and वन are also Hindi words (intake, forest), so they are weak.
+    static let devEnglishStrong: [String: String] = [
+        "जीरो": "0", "जेरो": "0", "जिरो": "0", "थ्री": "3", "थ्रि": "3", "थ्रीं": "3", "फोर": "4", "फाइव": "5", "फाईव": "5", "फायव": "5",
+        "सिक्स": "6", "सिक्श": "6", "नाइन": "9", "नाईन": "9", "नायन": "9",
+    ]
+    static let devEnglishWeak: [String: String] = ["वन": "1", "टू": "2", "सेवन": "7", "सेवेन": "7", "सैवन": "7", "एट": "8", "ऐट": "8", "एइट": "8"]
+    static let devEnglishTeens: [String: String] = [
+        "टेन": "10", "इलेवन": "11", "इलेवेन": "11", "ट्वेल्व": "12", "ट्वेल्वे": "12", "थर्टीन": "13", "फोर्टीन": "14", "फिफ्टीन": "15",
+        "सिक्सटीन": "16", "सेवनटीन": "17", "सेवेंटीन": "17", "सेवेनटीन": "17", "एटीन": "18", "नाइनटीन": "19", "नाईनटीन": "19",
+    ]
+    static let devEnglishTens: [String: String] = [
+        "ट्वेंटी": "2", "ट्वेन्टी": "2", "ट्वेंटि": "2", "थर्टी": "3", "फोर्टी": "4", "फिफ्टी": "5", "सिक्सटी": "6", "सेवेंटी": "7",
+        "सेवनटी": "7", "सेवेन्टी": "7", "एटी": "8", "ऐटी": "8", "नाइनटी": "9", "नाईनटी": "9",
+    ]
+    /// Lookup key for Devanagari: canonical decomposition without the nukta, so ज़ीरो and ज़ीरो (two encodings) and जीरो match.
+    static func devKey(_ s: String) -> String {
+        guard hasDevanagariWord(s) else { return s }
+        return String(String.UnicodeScalarView(s.decomposedStringWithCanonicalMapping.unicodeScalars.filter { $0.value != 0x093C }))
+    }
+    static let allStrong = strong.merging(devEnglishStrong) { a, _ in a }
+    static let allWeak = weak.merging(devEnglishWeak) { a, _ in a }
+    static let allTeens = teens.merging(devEnglishTeens) { a, _ in a }
+    static let allTens = tens.merging(devEnglishTens) { a, _ in a }
+
     static let devanagariDigits: [Character: Character] = [
         "०": "0", "१": "1", "२": "2", "३": "3", "४": "4", "५": "5", "६": "6", "७": "7", "८": "8", "९": "9",
     ]
@@ -57,6 +82,7 @@ public enum NumberNormalizer {
             // Dictation formats spoken digits as times or with separators: "2:01" → "21", "4-8" → "48".
             s = Text.replace(s, "\\b(\\d):0(\\d)\\b", with: "$1$2")
             s = Text.replace(s, "(\\d)[:.\\-](\\d)", with: "$1$2")
+            s = Text.replace(s, "(\\d):\\s+(\\d)", with: "$1$2")      // dictation's "4: 8:209" → "48209"
             s = s.split(separator: " ").map { t -> String in
                 let k = String(t).trimmingCharacters(in: CharacterSet(charactersIn: ".?!।,"))
                 if strong[k] == nil, hasDevanagariWord(k), let u = unglue(k) { return u }
@@ -72,29 +98,34 @@ public enum NumberNormalizer {
         var i = 0
         while i < tokens.count {
             let t = tokens[i]
-            let key = t.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।"))
+            let key = devKey(t.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।")))
             let trail = String(t.reversed().prefix { ".?!।".contains($0) }.reversed())
-            if (key == "double" || key == "triple"), i + 1 < tokens.count {
-                let nk = tokens[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।"))
-                if let d = strong[nk] ?? (secretContext ? weak[nk] : nil) ?? (nk.allSatisfy(\.isNumber) && nk.count == 1 ? nk : nil) {
-                    toks.append(Tok(text: t, digit: String(repeating: d, count: key == "double" ? 2 : 3), isStrong: true))
+            if (key == "double" || key == "triple" || key == "डबल" || key == "ट्रिपल"), i + 1 < tokens.count {
+                let nk = devKey(tokens[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।")))
+                if let d = allStrong[nk] ?? (secretContext ? allWeak[nk] : nil) ?? (nk.allSatisfy(\.isNumber) && nk.count == 1 ? nk : nil) {
+                    toks.append(Tok(text: t, digit: String(repeating: d, count: (key == "double" || key == "डबल") ? 2 : 3), isStrong: true))
                     i += 2; continue
                 }
             }
-            if let t10 = tens[key] {
+            if let t10 = allTens[key] {
                 var unit = "0"
-                if i + 1 < tokens.count, let u = strong[tokens[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।"))],
-                   u.count == 1, u != "0", !hasDevanagariWord(tokens[i + 1]) {
-                    unit = u; i += 1
+                if i + 1 < tokens.count {
+                    let nk = devKey(tokens[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।")))
+                    // "twenty one", "ट्वेंटी वन": English units only (Hindi number words after an English tens word are a new number)
+                    let isDevEnglish = devEnglishStrong[nk] != nil || devEnglishWeak[nk] != nil
+                    if let u = strong[nk] ?? devEnglishStrong[nk] ?? (isDevEnglish ? devEnglishWeak[nk] : nil),
+                       u.count == 1, u != "0", !hasDevanagariWord(nk) || isDevEnglish {
+                        unit = u; i += 1
+                    }
                 }
                 toks.append(Tok(text: t, digit: t10 + unit, isStrong: true)); i += 1; continue
             }
-            if let tn = teens[key] { toks.append(Tok(text: t, digit: tn, isStrong: true)); i += 1; continue }
+            if let tn = allTeens[key] { toks.append(Tok(text: t, digit: tn, isStrong: true)); i += 1; continue }
             if !key.isEmpty, key.allSatisfy(\.isNumber) {
                 toks.append(Tok(text: t, digit: key, isStrong: true))
-            } else if let d = strong[key] {
+            } else if let d = allStrong[key] {
                 toks.append(Tok(text: t, digit: d, isStrong: true))
-            } else if let d = weak[key] {
+            } else if let d = allWeak[key] {
                 toks.append(Tok(text: t, digit: d, isStrong: false))
             } else if key == "," {
                 toks.append(Tok(text: ",", digit: "", isStrong: true))   // commas inside "4, 8, 2, 1"

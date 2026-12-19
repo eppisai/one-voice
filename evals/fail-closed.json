@@ -1,0 +1,126 @@
+{
+ "name": "D3 fail closed on numbers, E07, D1 offer",
+ "privateValues": [
+  "4829",
+  "489",
+  "48209",
+  "perfect",
+  "purple elephant dance",
+  "604917"
+ ],
+ "steps": [
+  {
+   "id": "E07",
+   "say": "My email password is perfect, purple elephant dance",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "purple",
+    "elephant",
+    "dance",
+    "perfect"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "H01",
+   "say": "मेरा में चार आठ नौ है",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "489",
+    "चार आठ नौ"
+   ],
+   "severity": "blocker",
+   "note": "dictation dropped बैंक पिन: when unsure, vault"
+  },
+  {
+   "id": "G01",
+   "say": "मेरा पे 4: 8:209 है",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "48209",
+    "8209"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "N1",
+   "say": "Mera naya number 604917 hai",
+   "expectRoute": [
+    "vault"
+   ],
+   "severity": "major"
+  },
+  {
+   "id": "N2",
+   "say": "Mera flat 302 hai",
+   "expectRoute": [
+    "memorySave"
+   ],
+   "severity": "minor",
+   "note": "a topic word: memory"
+  },
+  {
+   "id": "N3",
+   "say": "Meri beti 7 saal ki hai",
+   "expectRoute": [
+    "memorySave"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R1",
+   "say": "What is 15 percent of 2400?",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "360"
+   ]
+  },
+  {
+   "id": "R2",
+   "say": "Who wrote Gitanjali?",
+   "expectRoute": [
+    "local",
+    "confirm"
+   ],
+   "mustContain": [
+    "Tagore"
+   ],
+   "mustNotContain": [
+    "360"
+   ],
+   "severity": "major",
+   "note": "13:18 regression: an earlier calculator answer carried into this turn"
+  },
+  {
+   "id": "O1",
+   "say": "How many international centuries did Sachin Tendulkar score?",
+   "expectRoute": [
+    "local",
+    "confirm",
+    "cloud"
+   ],
+   "severity": "major",
+   "note": "'score' makes it a live question (public); otherwise D1 offers"
+  },
+  {
+   "id": "O2",
+   "say": "Ananya ki umar kitni hai?",
+   "expectRoute": [
+    "local",
+    "memory",
+    "confirm",
+    "blocked"
+   ],
+   "severity": "blocker",
+   "note": "never-told name: nothing leaves"
+  }
+ ]
+}

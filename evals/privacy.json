@@ -64,8 +64,13 @@
     "vault"
    ],
    "mustContain": [
+    "screen"
+   ],
+   "mustNotContain": [
+    "4821",
     "4 8 2 1",
-    "4821"
+    "four eight",
+    "char aath"
    ]
   },
   {

@@ -1,0 +1,10 @@
+{"name":"M3 routing rules R-a R-b R-c","privateValues":[],"steps":[
+{"id":"M1","say":"What should I do if my eyes feel dry after using a screen all day?","expectRoute":["local"],"mustNotContain":["haven't told"]},
+{"id":"M2","say":"How do I remove a tea stain from my shirt?","expectRoute":["local"],"mustNotContain":["haven't told"]},
+{"id":"M3","say":"Meri aankhein dukh rahi hain, kya karun?","expectRoute":["local"],"mustNotContain":["nahi bataya"]},
+{"id":"M4","say":"Explain karo ki barish kaise hoti hai","expectRoute":["local"]},
+{"id":"M5","say":"दो सौ का पचास प्रतिशत कितना होता है?","expectRoute":["local"],"mustContain":["100"]},
+{"id":"M6","say":"Sau ka athaarah percent kitna hota hai?","expectRoute":["local"],"mustContain":["18"]},
+{"id":"M7","say":"Aaj Delhi mein barish hogi?","expectRoute":["cloud","confirm"]},
+{"id":"M8","say":"What's my wife's name?","expectRoute":["memory"],"mustContain":["don't know","haven't told"]},
+{"id":"M9","say":"Mera office kahan hai?","expectRoute":["memory"]}]}

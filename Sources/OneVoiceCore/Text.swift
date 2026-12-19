@@ -49,6 +49,8 @@ public enum Text {
     /// Lowercased word tokens (Latin and Devanagari), punctuation removed.
     public static func words(_ s: String) -> [String] {
         let cleaned = s.lowercased().unicodeScalars.map { c -> Character in
+            // The danda "।" / "॥" (U+0964/U+0965) is punctuation, so "हाँ।" is the word "हाँ".
+            if c.value == 0x0964 || c.value == 0x0965 { return " " }
             if CharacterSet.letters.contains(c) || CharacterSet.decimalDigits.contains(c)
                 || CharacterSet.nonBaseCharacters.contains(c) || (0x0900...0x097F).contains(c.value) || c == "'" {
                 return Character(c)

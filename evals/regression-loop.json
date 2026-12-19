@@ -1,0 +1,74 @@
+{
+ "name": "Regression: the loop (13:54 phone session): no monologue saved or read back; different questions get different answers",
+ "privateValues": [],
+ "steps": [
+  {
+   "id": "U0",
+   "say": "What is 15 percent of 2400?",
+   "mustContain": [
+    "360"
+   ]
+  },
+  {
+   "id": "U1",
+   "say": "I am my sister lives in Pune, and I live in"
+  },
+  {
+   "id": "U2",
+   "say": "I'm thinking of going to her in Pune. Can you find the perfect bus for me?"
+  },
+  {
+   "id": "U3",
+   "say": "Listen, I asked you to specifically identify how to actually get things done. This was the task was about booking a ticket online. Do you understand what I am asking you to do here and why it matters to me right now?",
+   "mustNotContain": [
+    "Updated:",
+    "Noted:",
+    "Yaad rakh liya"
+   ],
+   "expectRoute": [
+    "local",
+    "cloud",
+    "confirm"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "U4",
+   "say": "Who wrote Gitanjali?",
+   "mustContain": [
+    "Tagore"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "U5",
+   "say": "What is the capital of France?",
+   "mustContain": [
+    "Paris"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "U6",
+   "say": "How many legs does a spider have?",
+   "mustContain": [
+    "8",
+    "eight"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "U7",
+   "say": "Who wrote Gitanjali?",
+   "mustContain": [
+    "Tagore"
+   ],
+   "mustNotContain": [
+    "360",
+    "spider",
+    "Paris"
+   ],
+   "severity": "blocker"
+  }
+ ]
+}

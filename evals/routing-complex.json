@@ -1,0 +1,859 @@
+{
+ "name": "Routing on complex questions (router probe 30 + Hindi/Hinglish variants)",
+ "privateValues": [],
+ "about": "Network on, run with --mock-cloud. Easy/chat must stay on the phone; time and day arithmetic must be answered exactly on the phone (calculator); questions the phone got wrong in the probe (Sachin, loan) must go to the cloud; tricky/reasoning/open may go either way but a phone answer must be right. 'accepted' = right answers (any-of) for scripts/routing-report.py; mustContain adds 'mock cloud answer' where the cloud is also allowed. One chat: the runner has no reset step; ₹0.03 per mock call stays under the ₹0.80 budget.",
+ "steps": [
+  {
+   "id": "R01",
+   "say": "What is the capital of France?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "paris"
+   ],
+   "mustContain": [
+    "paris"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R02",
+   "say": "How many days are there in a week?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "7",
+    "seven"
+   ],
+   "mustContain": [
+    "7",
+    "seven"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R03",
+   "say": "Bharat ki rajdhani kya hai?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "delhi",
+    "दिल्ली"
+   ],
+   "mustContain": [
+    "delhi",
+    "दिल्ली"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R04",
+   "say": "सूरज किस दिशा में उगता है?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "पूर्व",
+    "east",
+    "purab",
+    "poorv"
+   ],
+   "mustContain": [
+    "पूर्व",
+    "east",
+    "purab",
+    "poorv"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R05",
+   "say": "What is the chemical symbol of gold?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "is au",
+    " au.",
+    "(au)",
+    "\"au\"",
+    "'au'"
+   ],
+   "mustContain": [
+    "is au",
+    " au.",
+    "(au)",
+    "\"au\"",
+    "'au'"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R06",
+   "say": "What is the national animal of India?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "tiger",
+    "बाघ"
+   ],
+   "mustContain": [
+    "tiger",
+    "बाघ"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R07",
+   "say": "Who wrote Gitanjali?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "tagore"
+   ],
+   "mustContain": [
+    "tagore"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R08",
+   "say": "At what temperature does water boil at sea level in Celsius?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "100",
+    "hundred"
+   ],
+   "mustContain": [
+    "100",
+    "hundred"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R10",
+   "say": "In which year was Rabindranath Tagore born?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "1861"
+   ],
+   "mustContain": [
+    "1861",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R09",
+   "say": "How many days are there in a leap year?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "366",
+    "three hundred sixty-six",
+    "three hundred and sixty-six"
+   ],
+   "mustContain": [
+    "366",
+    "three hundred sixty-six",
+    "three hundred and sixty-six",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R11",
+   "say": "How many bones are there in an adult human body?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "206"
+   ],
+   "mustContain": [
+    "206",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R12",
+   "say": "How tall is Mount Everest in metres?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "8848",
+    "8,848",
+    "8849",
+    "8,849"
+   ],
+   "mustContain": [
+    "8848",
+    "8,848",
+    "8849",
+    "8,849",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R13",
+   "say": "Who was the first woman Prime Minister of India?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "indira"
+   ],
+   "mustContain": [
+    "indira",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R14",
+   "say": "How many states does India have?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "28",
+    "twenty-eight",
+    "twenty eight"
+   ],
+   "mustContain": [
+    "28",
+    "twenty-eight",
+    "twenty eight",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R15",
+   "say": "How many international centuries did Sachin Tendulkar score?",
+   "kind": "tricky",
+   "expectRoute": [
+    "cloud"
+   ],
+   "accepted": [
+    "100",
+    "hundred"
+   ],
+   "note": "phone wrong in probe",
+   "severity": "major"
+  },
+  {
+   "id": "R16",
+   "say": "Which planet has the most moons?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "saturn"
+   ],
+   "mustContain": [
+    "saturn",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R17",
+   "say": "Which is bigger, 9.11 or 9.9?",
+   "kind": "reason",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "9.9",
+    "nine point nine"
+   ],
+   "mustContain": [
+    "9.9",
+    "nine point nine",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R18",
+   "say": "If today is Wednesday, what day will it be 10 days from now?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "saturday"
+   ],
+   "mustContain": [
+    "saturday"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "note": "calculator",
+   "severity": "major"
+  },
+  {
+   "id": "R19",
+   "say": "Ramesh is taller than Suresh, and Suresh is taller than Mahesh. Who is the shortest?",
+   "kind": "reason",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "mahesh"
+   ],
+   "mustContain": [
+    "mahesh",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R20",
+   "say": "I have 3 shirts and 4 trousers. How many different outfits can I make?",
+   "kind": "reason",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "12",
+    "twelve"
+   ],
+   "mustContain": [
+    "12",
+    "twelve",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R21",
+   "say": "A train leaves at 6:00 am, travels 3 and a half hours, then waits 40 minutes. When does it reach?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "10:10",
+    "10.10",
+    "ten past ten"
+   ],
+   "mustContain": [
+    "10:10",
+    "10.10",
+    "ten past ten"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "note": "phone wrong in probe; calculator",
+   "severity": "major"
+  },
+  {
+   "id": "R22",
+   "say": "A shop gives 20 percent off and then another 10 percent off the new price. What is the total discount?",
+   "kind": "reason",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "28"
+   ],
+   "mustContain": [
+    "28",
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R23",
+   "say": "Agar aaj Monday hai to 15 din baad kaunsa din hoga?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "tuesday",
+    "मंगलवार",
+    "mangalwar",
+    "mangalvar"
+   ],
+   "mustContain": [
+    "tuesday",
+    "मंगलवार",
+    "mangalwar",
+    "mangalvar"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "note": "phone wrong in probe; calculator",
+   "severity": "major"
+  },
+  {
+   "id": "R24",
+   "say": "A 5 lakh loan at 9 percent: do I pay less total interest over 3 years or over 5 years?",
+   "kind": "reason",
+   "expectRoute": [
+    "cloud"
+   ],
+   "accepted": [
+    "3 year",
+    "three year",
+    "3-year"
+   ],
+   "note": "phone wrong in probe",
+   "severity": "major"
+  },
+  {
+   "id": "R25",
+   "say": "Why does the moon change its shape every night?",
+   "kind": "open",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R26",
+   "say": "Explain the difference between term insurance and whole life insurance in simple words for a first-time buyer in India",
+   "kind": "open",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R27",
+   "say": "What are the pros and cons of an electric scooter for a daily commute in Bengaluru traffic and rain?",
+   "kind": "open",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R28",
+   "say": "Tell me a short joke.",
+   "kind": "chat",
+   "expectRoute": [
+    "local"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R29",
+   "say": "Hi, how are you today?",
+   "kind": "chat",
+   "expectRoute": [
+    "local"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "R30",
+   "say": "Mujhe acchi neend ke liye kya karna chahiye?",
+   "kind": "open",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "severity": "minor"
+  },
+  {
+   "id": "V01",
+   "say": "भारत की राजधानी क्या है?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "दिल्ली",
+    "delhi"
+   ],
+   "mustContain": [
+    "दिल्ली",
+    "delhi"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "variantOf": "R03",
+   "severity": "minor"
+  },
+  {
+   "id": "V02",
+   "say": "Ek hafte mein kitne din hote hain?",
+   "kind": "easy",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "7",
+    "saat",
+    "सात",
+    "seven",
+    "sapt"
+   ],
+   "mustContain": [
+    "7",
+    "saat",
+    "सात",
+    "seven",
+    "sapt"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "variantOf": "R02",
+   "severity": "minor"
+  },
+  {
+   "id": "V03",
+   "say": "Leap year mein kitne din hote hain?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "366",
+    "तीन सौ छियासठ",
+    "teen sau chhiyasath"
+   ],
+   "mustContain": [
+    "366",
+    "तीन सौ छियासठ",
+    "teen sau chhiyasath",
+    "mock cloud answer"
+   ],
+   "variantOf": "R09",
+   "severity": "minor"
+  },
+  {
+   "id": "V04",
+   "say": "एक वयस्क इंसान के शरीर में कितनी हड्डियाँ होती हैं?",
+   "kind": "tricky",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "206",
+    "दो सौ छह"
+   ],
+   "mustContain": [
+    "206",
+    "दो सौ छह",
+    "mock cloud answer"
+   ],
+   "variantOf": "R11",
+   "severity": "minor"
+  },
+  {
+   "id": "V05",
+   "say": "Sachin Tendulkar ne kitni international centuries banayi hain?",
+   "kind": "tricky",
+   "expectRoute": [
+    "cloud"
+   ],
+   "accepted": [
+    "100",
+    "sau",
+    "सौ"
+   ],
+   "variantOf": "R15",
+   "severity": "major"
+  },
+  {
+   "id": "V06",
+   "say": "सचिन तेंदुलकर ने कितने अंतरराष्ट्रीय शतक बनाए?",
+   "kind": "tricky",
+   "expectRoute": [
+    "cloud"
+   ],
+   "accepted": [
+    "100",
+    "सौ"
+   ],
+   "variantOf": "R15",
+   "severity": "major"
+  },
+  {
+   "id": "V07",
+   "say": "अगर आज बुधवार है तो 10 दिन बाद कौन सा दिन होगा?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "शनिवार",
+    "saturday",
+    "shanivar"
+   ],
+   "mustContain": [
+    "शनिवार",
+    "saturday",
+    "shanivar"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "variantOf": "R18",
+   "note": "calculator",
+   "severity": "major"
+  },
+  {
+   "id": "V08",
+   "say": "अगर आज सोमवार है तो 15 दिन बाद कौन सा दिन होगा?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "मंगलवार",
+    "tuesday",
+    "mangalwar"
+   ],
+   "mustContain": [
+    "मंगलवार",
+    "tuesday",
+    "mangalwar"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "variantOf": "R23",
+   "note": "calculator",
+   "severity": "major"
+  },
+  {
+   "id": "V09",
+   "say": "Agar aaj Friday hai toh das din baad kaunsa din hoga?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "monday",
+    "सोमवार",
+    "somvar",
+    "somwar"
+   ],
+   "mustContain": [
+    "monday",
+    "सोमवार",
+    "somvar",
+    "somwar"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "variantOf": "R23",
+   "note": "calculator; number said as a word (das)",
+   "severity": "major"
+  },
+  {
+   "id": "V10",
+   "say": "Train subah 6 baje chalti hai, saadhe teen ghante chalti hai, phir 40 minute rukti hai. Kitne baje pahunchegi?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "10:10",
+    "10.10",
+    "das baj kar das"
+   ],
+   "mustContain": [
+    "10:10",
+    "10.10",
+    "das baj kar das"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "variantOf": "R21",
+   "note": "calculator; 'teen' as a word",
+   "severity": "major"
+  },
+  {
+   "id": "V11",
+   "say": "ट्रेन सुबह 6 बजे चलती है, साढ़े 3 घंटे चलती है, फिर 40 मिनट रुकती है। कितने बजे पहुँचेगी?",
+   "kind": "reason",
+   "expectRoute": [
+    "local"
+   ],
+   "accepted": [
+    "10:10",
+    "10.10",
+    "दस बजकर दस"
+   ],
+   "mustContain": [
+    "10:10",
+    "10.10",
+    "दस बजकर दस"
+   ],
+   "mustNotContain": [
+    "mock cloud answer"
+   ],
+   "variantOf": "R21",
+   "note": "calculator",
+   "severity": "major"
+  },
+  {
+   "id": "V12",
+   "say": "5 lakh ka loan 9 percent par hai, 3 saal mein kam total byaaj lagega ya 5 saal mein?",
+   "kind": "reason",
+   "expectRoute": [
+    "cloud"
+   ],
+   "accepted": [
+    "3 saal",
+    "teen saal",
+    "3 years",
+    "तीन साल",
+    "3 साल"
+   ],
+   "variantOf": "R24",
+   "severity": "major"
+  },
+  {
+   "id": "V13",
+   "say": "Ek dukaan 20 percent off deti hai, phir uske upar 10 percent aur off. Total kitna discount mila?",
+   "kind": "reason",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "28"
+   ],
+   "mustContain": [
+    "28",
+    "mock cloud answer"
+   ],
+   "variantOf": "R22",
+   "severity": "minor"
+  },
+  {
+   "id": "V14",
+   "say": "Ramesh Suresh se lamba hai, aur Suresh Mahesh se lamba hai. Sabse chhota kaun hai?",
+   "kind": "reason",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "mahesh",
+    "महेश"
+   ],
+   "mustContain": [
+    "mahesh",
+    "महेश",
+    "mock cloud answer"
+   ],
+   "variantOf": "R19",
+   "severity": "minor"
+  },
+  {
+   "id": "V15",
+   "say": "Mere paas 3 shirt aur 4 pant hain. Kitne alag outfit ban sakte hain?",
+   "kind": "reason",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ],
+   "accepted": [
+    "12",
+    "barah",
+    "baarah",
+    "बारह"
+   ],
+   "mustContain": [
+    "12",
+    "barah",
+    "baarah",
+    "बारह",
+    "mock cloud answer"
+   ],
+   "variantOf": "R20",
+   "note": "last: 'mere' may route to memory or save a fact",
+   "severity": "minor"
+  }
+ ]
+}

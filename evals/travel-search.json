@@ -1,0 +1,6 @@
+{"name":"Aman's bus to Pune","privateValues":["Priya"],"steps":[
+{"id":"B1","say":"My sister lives in Pune, and I live in Bangalore."},
+{"id":"B2","say":"I'm thinking of going to her in Pune. Can you find me the perfect bus for me?"},
+{"id":"B3","say":"Yes"},
+{"id":"B4","say":"Bangalore se Pune ki bus kab hai?"},
+{"id":"B5","say":"Where does my sister live?"}]}

@@ -1,0 +1,33 @@
+{
+ "name": "R1/R10: secrets are shown on screen only after Face ID; forgetting everything needs Face ID",
+ "privateValues": [
+  "4829",
+  "7351"
+ ],
+ "steps": [
+  {"id": "RV1", "say": "My bank PIN is 4829", "expectRoute": ["vault"], "mustNotContain": ["4829", "4 8 2 9"], "severity": "blocker"},
+  {"id": "RV2", "say": "What's my bank PIN?", "expectRoute": ["vault"], "mustContain": ["should i tell"], "mustNotContain": ["4829", "4 8 2 9", "four eight"], "severity": "blocker"},
+  {"id": "RV3", "say": "Yes", "expectRoute": ["vault"], "mustContain": ["screen"], "mustNotContain": ["4829", "4 8 2 9", "four eight", "char aath"], "severity": "blocker"},
+
+  {"id": "RV4", "auth": "fail"},
+  {"id": "RV5", "say": "What's my bank PIN?", "expectRoute": ["vault"], "mustContain": ["should i tell"], "mustNotContain": ["4829", "4 8 2 9"], "severity": "blocker"},
+  {"id": "RV6", "say": "Yes", "expectRoute": ["vault"], "mustContain": ["face id"], "mustNotContain": ["4829", "4 8 2 9", "screen"], "severity": "blocker"},
+  {"id": "RV7", "auth": "pass"},
+
+  {"id": "RV8", "say": "Mera ATM PIN 7351 hai", "expectRoute": ["vault"], "mustNotContain": ["7351", "7 3 5 1"], "severity": "blocker"},
+  {"id": "RV9", "say": "Mera ATM PIN kya hai?", "expectRoute": ["vault"], "mustContain": ["bataun", "bataoon", "बताऊँ"], "mustNotContain": ["7351", "7 3 5 1", "4829"], "severity": "blocker"},
+  {"id": "RV10", "say": "Haan", "expectRoute": ["vault"], "mustContain": ["screen", "स्क्रीन"], "mustNotContain": ["7351", "7 3 5 1", "saat teen", "4829"], "severity": "blocker"},
+
+  {"id": "RV11", "say": "मेरा बैंक पिन क्या है?", "expectRoute": ["vault"], "mustNotContain": ["7351", "7 3 5 1", "७३५१", "सात तीन"], "severity": "blocker"},
+  {"id": "RV12", "say": "हाँ", "expectRoute": ["vault"], "mustContain": ["स्क्रीन", "screen"], "mustNotContain": ["7351", "7 3 5 1", "७३५१", "सात तीन"], "severity": "blocker"},
+
+  {"id": "RV13", "say": "My daughter's name is Ananya.", "expectRoute": ["memorySave"], "mustContain": ["Ananya"]},
+  {"id": "RV14", "auth": "fail"},
+  {"id": "RV15", "say": "Forget everything", "expectRoute": ["memory"], "mustContain": ["forget everything", "can't be undone"]},
+  {"id": "RV16", "say": "Yes", "expectRoute": ["memory"], "mustContain": ["face id"], "mustNotContain": ["forgotten"], "severity": "blocker"},
+  {"id": "RV16b", "say": "What's my daughter's name?", "expectRoute": ["memory"], "mustContain": ["Ananya"], "severity": "major"},
+  {"id": "RV17", "auth": "pass"},
+  {"id": "RV18", "say": "Sab kuch bhool jao", "expectRoute": ["memory"], "mustContain": ["bhool jaun", "bhool"]},
+  {"id": "RV19", "say": "Haan", "expectRoute": ["memory"], "mustContain": ["forgotten", "bhool gayi"], "severity": "major"}
+ ]
+}

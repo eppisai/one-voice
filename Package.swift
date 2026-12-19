@@ -12,5 +12,6 @@ let package = Package(
         .target(name: "OneVoiceCore", path: "Sources/OneVoiceCore"),
         // Runs the judges' script and the eval cases on the Mac against the same Gemma file.
         .executableTarget(name: "onevoice-eval", dependencies: ["OneVoiceCore"], path: "Sources/onevoice-eval"),
+        .testTarget(name: "OneVoiceCoreTests", dependencies: ["OneVoiceCore"]),
     ]
 )

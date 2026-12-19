@@ -368,6 +368,10 @@ class EvalRouteTest(unittest.TestCase):
                 continue
             for s in steps:
                 if isinstance(s, dict) and s.get("expectRoute") == ["cloud"]:
+                    # Reconnection replays a queued query. There is no new utterance
+                    # for the guard to check here (see evals/offline-followup.json).
+                    if s.get("network") == "on" and "say" not in s:
+                        continue
                     seen += 1
                     q = s["say"][:160]          # the app truncates to maxQueryChars before sending
                     why = handler.guard(q)

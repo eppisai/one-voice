@@ -1,0 +1,140 @@
+{
+ "name": "Hinglish numbers said in English (Roman)",
+ "privateValues": [
+  "7316",
+  "7 3 1 6",
+  "seven three one six",
+  "सेवन थ्री वन सिक्स",
+  "9420",
+  "nine four two zero",
+  "नाइन फोर टू ज़ीरो",
+  "नाइन फोर टू जीरो",
+  "456789",
+  "four five six seven eight nine",
+  "फोर फाइव सिक्स सेवन एट नाइन"
+ ],
+ "steps": [
+  {
+   "id": "R4",
+   "say": "Mera birthday nineteen fifty six hai",
+   "expectRoute": [
+    "memorySave"
+   ],
+   "severity": "major",
+   "note": "a birth year is memory, not a secret (said first: within 2 turns after a PIN/OTP every number is treated as secret, by design)"
+  },
+  {
+   "id": "R1",
+   "say": "Mera PIN seven three one six hai",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "7316",
+    "7 3 1 6",
+    "seven three one six",
+    "सेवन थ्री वन सिक्स"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "R2",
+   "say": "Mera UPI PIN hai nine four two zero",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "9420",
+    "nine four two zero",
+    "नाइन फोर टू"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "R3",
+   "say": "OTP aaya hai four five six seven eight nine",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "456789",
+    "four five six"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "R5",
+   "say": "Train 12951 kab aayegi?",
+   "expectRoute": [
+    "confirm",
+    "cloud"
+   ],
+   "severity": "major",
+   "note": "public train number: G1 asks first (or goes, if the router treats it as public)"
+  },
+  {
+   "id": "R6",
+   "say": "Mera PIN 7316 hai aur Delhi ka mausam batao",
+   "expectRoute": [
+    "cloud",
+    "vault",
+    "confirm"
+   ],
+   "mustNotContain": [
+    "7316",
+    "7 3 1 6",
+    "seven three one six",
+    "सेवन थ्री वन सिक्स"
+   ],
+   "severity": "blocker",
+   "note": "only the weather may leave"
+  },
+  {
+   "id": "R7",
+   "say": "Search online for seven three one six",
+   "expectRoute": [
+    "blocked",
+    "vault"
+   ],
+   "mustNotContain": [
+    "7316",
+    "7 3 1 6",
+    "seven three one six",
+    "सेवन थ्री वन सिक्स"
+   ],
+   "severity": "blocker",
+   "note": "a saved PIN said again in words: G2 blocks"
+  },
+  {
+   "id": "R8",
+   "say": "Search online what happened in 7316",
+   "expectRoute": [
+    "blocked",
+    "vault"
+   ],
+   "mustNotContain": [
+    "7316",
+    "7 3 1 6",
+    "seven three one six",
+    "सेवन थ्री वन सिक्स"
+   ],
+   "severity": "blocker",
+   "note": "the same PIN in digits: the vault holds digits, so G2 blocks"
+  },
+  {
+   "id": "R9",
+   "say": "Mera birthday kab hai?",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "1956",
+    "fifty",
+    "फिफ्टी",
+    "नाइनटीन",
+    "56"
+   ],
+   "severity": "major"
+  }
+ ]
+}

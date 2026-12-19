@@ -67,9 +67,29 @@ struct ContentView: View {
         .sheet(isPresented: $showCamera) { CameraPicker { m.look($0) }.ignoresSafeArea() }
         .sheet(isPresented: $showLog) { CloudLogView().environmentObject(m) }
         .sheet(isPresented: $showRules) { RulesView().environmentObject(m) }
-        .alert("Saved secret", isPresented: Binding(get: { m.revealText != nil }, set: { if !$0 { m.revealText = nil } })) {
-            Button("Hide", role: .cancel) { m.revealText = nil }
-        } message: { Text(m.revealText ?? "") }
+        // R1: a saved secret appears here after Face ID, for 10 seconds. It is never spoken.
+        .overlay(alignment: .top) {
+            if let s = m.revealed {
+                VStack(spacing: 10) {
+                    Label("Your \(s.label)", systemImage: "lock.open.fill").font(.headline)
+                    Text(s.value)
+                        .font(.system(size: 44, weight: .bold, design: .monospaced))
+                        .minimumScaleFactor(0.4)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                    Text("Shown only on this screen. Hides in 10 seconds.").font(.caption).foregroundStyle(.secondary)
+                    Button("Hide now") { m.hideSecret() }.buttonStyle(.borderedProminent)
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.orange, lineWidth: 3))
+                .shadow(radius: 12)
+                .padding()
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: m.revealed)
     }
 
     private func sendTyped() {

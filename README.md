@@ -24,13 +24,13 @@ Every turn shows its route (ON-DEVICE / CLOUD / VAULT / MEMORY / BLOCKED / OFFLI
 | Situation | What happens |
 |---|---|
 | Online, a live question (weather, scores, prices, news) | One search plus one short answer, checked by the outbound gate first. A short follow-up ("aur kal?") is rewritten on the phone into a standalone question, using only the previous live question. "There / wahan" is filled in on the phone from the last place named in the chat |
-| Online, the phone doesn't know | Local first: if the on-device answer is "I don't know", it goes to the cloud once, but only for a question (never a statement, never anything naming a saved person) that the gate allows |
-| Online, a long "explain / compare / why" question | May use the cloud model, without search, through the same gate (one policy key turns this off) |
+| Online, the phone doesn't know (not a live question) | It asks first: "Want me to check online?" Only on yes does it send the exact line, through the gate. Automatic escalation is off by default (`autoEscalate`). Every non-live cloud call is one you approved, and you heard the exact words, except long explain/compare questions (next row) |
+| Online, a long "explain / compare / why" question (14+ words) | May use the cloud model, without search, through the same gate, without asking (`cloudForComplex`; one policy key turns this off) |
 | Offline, a live question | "I'm offline. I'll check as soon as we're back and tell you." The question is queued |
 | The network comes back | The phone rebuilds the queued question, runs the gate again and answers: "We're back online. You asked: …" |
 | The network drops mid-request | 6 s timeout; partial answers are discarded; a search question is queued, other questions are answered on the phone |
 | Memory, secrets, camera, calculator, small talk | Always on the phone, online or not, with the same voice |
-| The chat's cloud spend reaches ₹0.80 | Live questions stay on the phone for the rest of the chat. Every cloud path checks this, including follow-ups, escalation and the answer on reconnect |
+| The chat's cloud spend reaches ₹0.80 | Live questions stay on the phone for the rest of the chat. Every cloud path checks this, including follow-ups, the check-online path and the answer on reconnect |
 
 ## How it works
 
@@ -56,22 +56,26 @@ Mic (Ray-Ban Meta glasses over Bluetooth, or the phone)
 
 ## Results (19 Dec 2026)
 
-- Judges' script (15 turns, network off and on, PIN, live question, poster), run **on the iPhone 15**: all 15 turns correct, **₹0.213** for the whole chat (2 live questions, 4 cloud calls), **0 private values in cloud traffic**. ₹0.424 when the question asked offline is also answered on reconnect.
+- Judges' script (15 turns, network off and on, PIN, live question, poster), run **on the iPhone 15**: all 15 turns correct, **₹0.33** for the whole chat (6 cloud calls: search and answer for the 2 live questions and for the question asked offline, answered on reconnect), **0 private values in cloud traffic** (19 Dec 12:40, `evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`).
 - Cost guarantee: the app stops cloud use at **₹0.80 per chat** (`cloudBudgetINR`), checked on every cloud path; a chat can end at most one turn over, about ₹0.95. The per-turn cap (`maxTurnCostINR`) is not enforced yet. Cloud voice for the same chat would cost about ₹5.25.
 - Speed on the iPhone 15 (`evals/runs-phone/`): on-device answers median 0.92 s, p90 1.9 s; cloud answers median 2.1 s, p90 3.3 s, with a spoken "let me check online" first; Hindi dictation 0.12–0.3 s per clip. The model secret check adds about 0.9 s, only on turns with a secret word or a number.
 - Eval set: **29 suites, 370 labelled steps** with severity tiers, including two blind held-out sets written without reading the code. Latest Mac run (12:57): **362 / 370, blockers 152 / 152, 0 leaks** (`evals/SCOREBOARD.md`). The model secret check has its own suite (`evals/secret-model.json`, 18 / 18).
-- The full suite also ran on the iPhone 15 itself (28 suites, 338 scripted steps, real cloud): **329 / 338, blockers 142 / 142, 0 leaks** (`evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`, `docs/EVALS.md`, `docs/ONLINE-OFFLINE.md` (what runs where, online vs offline), `docs/TECH-SELECTION.md` (why each model and tool), `docs/FAILURE-CASES.md` (failures tested first, and the product move for each) §4).
+- The full suite also ran on the iPhone 15 itself (28 suites, 338 scripted steps, real cloud): **329 / 338, blockers 142 / 142, 0 leaks** (`evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`; method in `docs/EVALS.md` §3.4).
 - Our call: ship to the demo; do not ship to customers until 0 leaks in about 3,000 real requests on more than one phone.
 
 ## Docs
 
 | File | What's in it |
 |---|---|
+| [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) | The brief line by line: what "done" means for each test, and where we stand |
 | [`docs/PM-SPEC.md`](docs/PM-SPEC.md) | Customer and job, agent spec as built (routing, gate G1–G9, autonomy matrix with action → function → eval cases), unit economics, investment case, roadmap |
 | [`docs/DECISIONS.md`](docs/DECISIONS.md) | What we built, cut and why |
+| [`docs/ONLINE-OFFLINE.md`](docs/ONLINE-OFFLINE.md) | What runs where, online vs offline |
+| [`docs/TECH-SELECTION.md`](docs/TECH-SELECTION.md) | Why each model and tool |
+| [`docs/FAILURE-CASES.md`](docs/FAILURE-CASES.md) | Failure cases tested first, and the fix or product move for each |
+| [`docs/RED-TEAM.md`](docs/RED-TEAM.md) | How One Voice could fail worst, the defence for each, and what we fixed |
 | [`docs/EVALS.md`](docs/EVALS.md) | Eval design, results, the bug stories, the ship / no-ship call, rollout and drift |
 | [`docs/BEDROCK-AND-DEMO.md`](docs/BEDROCK-AND-DEMO.md) | Product thinking, the Bedrock model choice and prices, the live demo script, hard questions |
-| [`docs/JUDGE-REVIEW-AND-SUBMISSION.md`](docs/JUDGE-REVIEW-AND-SUBMISSION.md) | A self-review against the rubric, the gaps, and the submission text |
 | [`docs/whisper-setup.md`](docs/whisper-setup.md) | Putting the Whisper fallback model on the phone |
 | [`evals/SCOREBOARD.md`](evals/SCOREBOARD.md) | Latest results per suite |
 | [`relay/README.md`](relay/README.md) | The AWS relay: API, guard, deploy |
@@ -102,5 +106,6 @@ Relay: `python3 relay/test_local.py` (no network), then deploy with `relay/deplo
 - iOS refuses GPU work in the background; the phone-locked mode must run on the CPU (10–14 tok/s) under a CPU budget. The demo runs on screen.
 - Until the relay is deployed, the API keys are compiled into the demo app and the providers see the phone's IP address. The cloud always sees the one-line question: the claim is "no saved fact or secret leaves the phone", not "nothing leaves".
 - A secret and a public question in one sentence fails closed: if the public part doesn't stand alone, nothing is sent and that half isn't answered.
+- Routing is rules only. A self-check router (the model labels its own answer before answering, `selfCheckRoute`) and one stable system prompt (`stablePrompt`) are built but off: both made the evals worse. Long explain/compare questions of 14+ words (`cloudForComplex`) go to the cloud through the gate without asking.
 - The Ray-Ban Meta tap and camera access is experimental and not publishable; on B, Lenskart would own that access.
 - Some groundwork (phone speed and background limits, an on-device voice integration) was prepared the night before, as the organisers allow. The product, spec and evals were built against today's problem statement.

@@ -28,7 +28,9 @@ public enum QueryBuilder {
 
 public enum GateDecision: Equatable, Sendable {
     case allow
-    case confirm(rule: String, why: String)
+    /// `match` is the exact part of the line that triggered the question (a saved value, a relation word, a number),
+    /// so the confirm sentence can name it.
+    case confirm(rule: String, why: String, match: String = "")
     case block(rule: String, why: String)
 }
 
@@ -37,9 +39,70 @@ public enum OutboundGate {
     static let possessive = "\\b(my|mine|our|mera|meri|mere|hamara|humara|apna|apni)\\b|मेरा|मेरी|मेरे|हमारा"
     static let contact = "[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}|https?://|www\\.|\\+91|\\b[6-9][0-9]{9}\\b|\\b(flat|house|plot) (no|number)\\b"
     static let relation = "\\b(sister|brother|mother|father|mom|dad|wife|husband|son|daughter|friend|boss|uncle|aunt|behen|bhai|maa|papa|beti|beta|dost)\\b"
+    /// A secret word in the forms people say it, plus "pen" / "been" / "bin" (how speech recognition often hears "PIN")
+    /// when it follows "my / mera" or sits next to a number.
+    static let secretWord = "\\bm?pin\\b(?!\\s*code)|\\b(otp|pass\\s?(word|code|phrase)|passwd|cvv|cvc|code|khufiya)\\b|पिन|ओटीपी|पासवर्ड|सीवीवी|कोड"
+        + "|\\b(my|mera|meri|mere|apna|apni|hamara)\\s+([a-z]+\\s+)?(pen|pinn|pinne|been|bin|ben)\\b|\\b(pen|pinn|pinne)\\b\\s*(number|no|is|hai|:)?\\s*[0-9]"
+    /// Codes that are public, not secrets ("pin code" is a postal code).
+    static let publicCode = "\\b(pin|zip|postal|area|dress|promo|coupon|discount|ifsc|swift|country|std|isd|source|qr|bar|morse|python|java|html|error|status|hs|sac)\\s+code\\b"
+
+    /// True if the text names a secret (PIN, OTP, password, CVV, a code), in English, Hinglish or Hindi.
+    public static func namesSecret(_ s: String) -> Bool {
+        Text.matches(Text.replace(s, publicCode, with: " "), secretWord)
+    }
+
+    /// The secret context the gate should use for this turn: the secret window, a secret word in this turn
+    /// (even one the vault didn't catch, like a misheard "PEN"), or a secret named in the last few turns.
+    public static func secretContext(_ red: SecretRedactor.Result, _ raw: String) -> Bool {
+        red.windowOpen || red.keywordLabel != nil || red.secretRecently || namesSecret(raw)
+    }
+
+    /// R8: a cloud answer may never ask the user for a PIN, OTP, password or CVV (a web page talking through our voice).
+    /// Drops each such sentence; advice like "never share your OTP" stays. If nothing is left, says it couldn't check.
+    public static func cleanCloudReply(_ s: String, lang: ReplyLang) -> String {
+        let noun = "\\b(m?pin|otp|one[- ]time (password|code)|password|passcode|cvv|cvc)\\b"
+        let asks = [
+            "\\b(enter|share|tell|give|provide|confirm|send|type|say|read out|verify|submit|reply with|whatsapp|sms)\\b[^.!?।]{0,40}" + noun,
+            "\\bwhat('s| is)\\s+(your|the user's|their)\\b[^.!?।]{0,20}" + noun,
+            noun + "[^.!?।]{0,30}\\b(batao|bataiye|bata do|bata dijiye|bolo|boliye|bhejo|bhejiye|bhej do|share karo|share kijiye|share kar do|daalo|daliye|daaliye|enter karo|enter kijiye|enter karein|confirm karo|confirm kijiye|dijiye|de do|likho|likhiye)\\b",
+            "(पिन|ओटीपी|पासवर्ड|सीवीवी).{0,30}(बताएं|बताएँ|बताइए|बताओ|बोलिए|बोलो|भेजें|भेजिए|भेजो|डालें|डालिए|दर्ज करें|दर्ज कीजिए|शेयर करें|शेयर कीजिए|दीजिए|दें)",
+        ].joined(separator: "|")
+        let negated = "\\b(never|(do|does|did|should|must|will) not|(don|doesn|shouldn|mustn|won)'?t|no one|nobody|avoid|mat|kabhi|nahi|nahin)\\b|मत|कभी|नहीं|न करें|न दें"
+        guard let re = try? NSRegularExpression(pattern: "[^.!?।]+[.!?।]*|[.!?।]+") else { return s }
+        let ns = s as NSString
+        var kept = ""
+        var dropped = false
+        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
+            let sentence = ns.substring(with: m.range)
+            if Text.matches(sentence, asks) && !Text.matches(sentence, negated) { dropped = true; continue }
+            kept += sentence
+        }
+        guard dropped else { return s }
+        let out = kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        return out.isEmpty ? L.couldntCheck(lang) : out
+    }
+
+    /// The saved-value words of the line, widened to the proper name they sit in ("Whitefield" → "DPS Whitefield").
+    static func savedSpan(_ query: String, memoryValues: [String]) -> String {
+        let tokens = Text.all(query, "[\\p{L}\\p{M}\\p{N}'’]+")
+        func isHit(_ t: String) -> Bool {
+            let w = t.lowercased()
+            return memoryValues.contains { m in w == m || (m.count >= 5 && w.count >= 5 && Text.editDistance(w, m) <= 1) }
+        }
+        let function: Set<String> = ["is", "are", "was", "the", "a", "an", "what", "when", "where", "who", "how", "which", "why",
+                                     "will", "does", "do", "did", "can", "in", "at", "of", "for", "to", "on", "kya", "kab", "kahan", "i"]
+        func isName(_ t: String) -> Bool { (t.first?.isUppercase ?? false) && t.count >= 2 && !function.contains(t.lowercased()) }
+        guard let first = tokens.firstIndex(where: isHit) else { return "" }
+        var lo = first, hi = first
+        while hi + 1 < tokens.count, isHit(tokens[hi + 1]) || isName(tokens[hi + 1]) { hi += 1 }
+        while lo > 0, isHit(tokens[lo - 1]) || isName(tokens[lo - 1]) { lo -= 1 }
+        return tokens[lo...hi].joined(separator: " ")
+    }
 
     public static func check(_ q: CloudQuery, vaultValues: [String], memoryValues: [String], secretWindowOpen: Bool,
                              turnUsedPrivateContext: Bool, policy: Policy) -> GateDecision {
+        // R4: the line itself naming a secret ("PIN", "OTP", a misheard "PEN") counts as being right after one.
+        let secretWindowOpen = secretWindowOpen || namesSecret(q.query)
         let normalized = NumberNormalizer.normalize(q.query, secretContext: secretWindowOpen)
         // G2: any vault value, however it was said: digits in any number form, text in any case
         // ("purple elephant dance", "Mango@Sunrise" from "Mango@Sunrise77", "tiger king nine nine" = "tiger king 99").
@@ -70,19 +133,21 @@ public enum OutboundGate {
             let hit = qWords.contains { w in w == m || (m.count >= 5 && w.count >= 5 && Text.editDistance(w, m) <= 1) }
             if hit {
                 return policy.memoryMatchAction == "block" ? .block(rule: "G3", why: "contains something you told me")
-                                                           : .confirm(rule: "G3", why: "contains something you told me")
+                                                           : .confirm(rule: "G3", why: "contains something you told me",
+                                                                      match: savedSpan(q.query, memoryValues: memoryValues))
             }
         }
-        // G1: long digit runs (years 1900–2099 allowed).
+        // G1: long digit runs. Years 1900–2099 pass, except right after a secret (R4: many PINs are birth years,
+        // and a misheard "PIN" means the vault may not have caught it).
         let longRuns = NumberNormalizer.digitRuns(normalized).filter { run in
-            run.count > policy.maxDigitRun && !(run.count == 4 && (1900...2099).contains(Int(run) ?? 0))
+            run.count > policy.maxDigitRun && (secretWindowOpen || !(run.count == 4 && (1900...2099).contains(Int(run) ?? 0)))
         }
-        if !longRuns.isEmpty {
+        if let n = longRuns.first {
             return secretWindowOpen ? .block(rule: "G1", why: "numbers right after a secret")
-                                    : .confirm(rule: "G1", why: "contains a number")
+                                    : .confirm(rule: "G1", why: "contains a number", match: n)
         }
         // G8: a name next to a relation word.
-        if Text.matches(q.query, relation) { return .confirm(rule: "G8", why: "mentions a person") }
+        if let rel = Text.all(q.query, relation).first { return .confirm(rule: "G8", why: "mentions a person", match: rel) }
         return .allow
     }
 }

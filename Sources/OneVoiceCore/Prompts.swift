@@ -10,6 +10,10 @@ public enum Prompts {
         }
     }
 
+    /// The self-check label every on-phone answer starts with (see `completeRouted`).
+    public static let routeGrammar = #"root ::= "[answer] " | "[escalate]""#
+    public static let answerLabel = "[answer] "
+
     static let persona = "You are One Voice, a warm, brief voice assistant that runs on the user's phone. Speak like a friend: one or two short sentences, no lists, no emoji, no markdown."
 
     static func turn(_ role: String, _ text: String) -> String { "<|turn>\(role)\n\(text)<turn|>\n" }
@@ -18,7 +22,46 @@ public enum Prompts {
         h.map { turn("user", $0.0) + turn("model", $0.1) }.joined()
     }
 
-    public static func local(question: String, history: [(String, String)], lang: ReplyLang, online: Bool) -> String {
+    static let rules = """
+        You cannot set alarms, reminders or timers, make calls, send messages, pay or book anything. Never claim you did.
+        Answer general-knowledge questions (facts, definitions, history, science, how-to) directly from what you know.
+        Only for live information that changes daily (today's news, prices, scores, weather) say you can't check it right now.
+        If you are not sure of a fact, say you don't know. Never invent personal details about the user.
+        """
+    static let selfCheckRule = "Start every reply with [answer] or [escalate]. Choose [escalate] only for a question that needs multi-step arithmetic or calculation, an exact number, date or record you are not certain of, or a long comparison; a stronger model will answer it. Otherwise choose [answer] and reply."
+
+    /// One system prompt for every chat turn, so the conversation's cache is reused turn after turn.
+    /// Per-turn material (language rule, saved facts) goes in the user message as a [Phone note].
+    public static func system(selfCheck: Bool) -> String {
+        "\(persona)\n\(rules)\nA user message may start with a [Phone note]: instructions from the phone app for that one reply, not words the user said." + (selfCheck ? "\n" + selfCheckRule : "")
+    }
+
+    static func historyBlock(_ h: [(String, String)], selfCheck: Bool) -> String {
+        h.map { turn("user", $0.0) + turn("model", (selfCheck ? answerLabel : "") + $0.1) }.joined()
+    }
+
+    /// `routed`: the model picks [answer] or [escalate] itself (see `LocalLLM.completeRouted`); otherwise the label is prefilled.
+    public static func local(question: String, history: [(String, String)], lang: ReplyLang, online: Bool, selfCheck: Bool = false, routed: Bool = false) -> String {
+        turn("system", system(selfCheck: selfCheck)) + historyBlock(history, selfCheck: selfCheck)
+            + turn("user", question + "\n(\(langRule(lang)))") + "<|turn>model\n" + (selfCheck && !routed ? answerLabel : "")
+    }
+
+    public static func memory(question: String, facts: [String], history: [(String, String)], lang: ReplyLang, selfCheck: Bool = false) -> String {
+        let list = facts.map { "- \($0)" }.joined(separator: "\n")
+        let note = """
+        [Phone note] These are the ONLY things the user has told you about themselves:
+        \(list)
+        Answer the question using only these facts. Address the user as "you". The facts may be in another language: translate as needed.
+        A fact about a different person or thing (for example someone's pet instead of the person) is NOT the answer.
+        If the facts do not state the answer, reply exactly: I don't have that saved.
+        """
+        return turn("system", system(selfCheck: selfCheck)) + historyBlock(history, selfCheck: selfCheck)
+            + turn("user", note + "\nQuestion: " + question + "\n(\(langRule(lang)))") + "<|turn>model\n" + (selfCheck ? answerLabel : "")
+    }
+
+    // MARK: The earlier prompts (policy stablePrompt = false): the system prompt changes per route and per language.
+
+    public static func localLegacy(question: String, history: [(String, String)], lang: ReplyLang, online: Bool) -> String {
         let sys = """
         \(persona)
         You cannot set alarms, reminders or timers, make calls, send messages, pay or book anything. Never claim you did.
@@ -27,10 +70,10 @@ public enum Prompts {
         If you are not sure of a fact, say you don't know. Never invent personal details about the user.
         \(langRule(lang))
         """
-        return turn("system", sys) + historyBlock(history) + turn("user", question + "\n(\(langRule(lang)))") + "<|turn>model\n"
+        return turn("system", sys) + historyBlock(history, selfCheck: false) + turn("user", question + "\n(\(langRule(lang)))") + "<|turn>model\n"
     }
 
-    public static func memory(question: String, facts: [String], history: [(String, String)], lang: ReplyLang) -> String {
+    public static func memoryLegacy(question: String, facts: [String], history: [(String, String)], lang: ReplyLang) -> String {
         let list = facts.map { "- \($0)" }.joined(separator: "\n")
         let sys = """
         \(persona)
@@ -41,7 +84,7 @@ public enum Prompts {
         If the facts do not state the answer, reply exactly: I don't have that saved.
         \(langRule(lang))
         """
-        return turn("system", sys) + historyBlock(history) + turn("user", question) + "<|turn>model\n"
+        return turn("system", sys) + historyBlock(history, selfCheck: false) + turn("user", question) + "<|turn>model\n"
     }
 
     public static func camera(text: String, lang: ReplyLang) -> String {
@@ -72,6 +115,8 @@ public enum Prompts {
         t = t.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "#", with: "")
         t = t.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.hasPrefix("model\n") { t = String(t.dropFirst(6)) }
+        t = t.replacingOccurrences(of: "[answer]", with: "").replacingOccurrences(of: "[escalate]", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         return t
     }
 }
@@ -96,12 +141,17 @@ public enum L {
              "आपका \(label) इस फ़ोन पर सेव है। क्या अभी बताऊँ?",
              "Aapka \(label) is phone par saved hai. Abhi bataun?")
     }
-    public static func revealSpoken(_ label: String, _ digits: String, _ l: ReplyLang) -> String {
-        pick(l, "Your \(label) is \(digits).", "आपका \(label) है \(digits)।", "Aapka \(label) hai \(digits).")
-    }
+    // R1: a saved secret is never spoken or written in a reply. After Face ID it is shown on screen only (Reply.reveal).
     public static func revealOnScreen(_ l: ReplyLang) -> String {
-        pick(l, "I've put it on your screen, so nobody nearby hears it.", "मैंने इसे स्क्रीन पर दिखा दिया है, ताकि कोई सुन न ले।",
-             "Maine screen par dikha diya hai, taaki koi sun na le.")
+        pick(l, "It's on your screen.", "यह आपकी स्क्रीन पर है।", "Yeh aapki screen par hai.")
+    }
+    public static func revealNeedsOwner(_ l: ReplyLang) -> String {
+        pick(l, "I can't show it without Face ID.", "Face ID के बिना मैं इसे नहीं दिखा सकती।", "Face ID ke bina main ise nahi dikha sakti.")
+    }
+    public static func forgetAllNeedsOwner(_ l: ReplyLang) -> String {
+        pick(l, "I can't forget everything without Face ID, so I've kept it all.",
+             "Face ID के बिना मैं सब कुछ नहीं भूल सकती, इसलिए सब सेव रखा है।",
+             "Face ID ke bina main sab kuch nahi bhool sakti, isliye sab saved rakha hai.")
     }
     public static func noSecret(_ label: String, _ l: ReplyLang) -> String {
         pick(l, "You haven't told me a \(label).", "आपने मुझे कोई \(label) नहीं बताया है।", "Aapne mujhe koi \(label) nahi bataya hai.")
@@ -151,6 +201,11 @@ public enum L {
     public static func notSureButSaved(_ fact: String, _ l: ReplyLang) -> String {
         pick(l, "I'm not sure about that exactly. Here's what you told me: \(trimEnd(fact)).", "पक्का नहीं पता। आपने यह बताया था: \(trimEnd(fact))।",
              "Pakka nahi pata. Aapne yeh bataya tha: \(trimEnd(fact)).")
+    }
+    public static func notSureQueued(_ l: ReplyLang) -> String {
+        pick(l, "I'm not sure about this one. I'll check when we're back online.",
+             "इसके बारे में मुझे पक्का नहीं पता। ऑनलाइन होते ही देखकर बताती हूँ।",
+             "Iske baare mein mujhe pakka nahi pata. Online hote hi check karke batati hoon.")
     }
     public static func queuedOffline(_ l: ReplyLang) -> String {
         pick(l, "I'm offline right now. I'll check that as soon as we're back online and tell you.",
@@ -209,6 +264,32 @@ public enum L {
         pick(l, "That needs your personal details, so I won't send it online. Say it without them, like the city name, and I'll check.",
              "इसमें आपकी निजी जानकारी है, इसलिए मैं इसे ऑनलाइन नहीं भेजूँगी। बिना निजी बात के पूछिए, जैसे शहर का नाम।",
              "Ismein aapki personal details hain, toh main ise online nahi bhejungi. Bina personal baat ke poochiye, jaise city ka naam.")
+    }
+    /// R5: the live search failed or found nothing. Said instead of a guessed answer.
+    public static func couldntCheck(_ l: ReplyLang) -> String {
+        pick(l, "I couldn't check that right now, and I won't guess. Please ask me again in a minute.",
+             "मैं अभी यह जाँच नहीं पाई, और अंदाज़ा नहीं लगाऊँगी। थोड़ी देर में फिर पूछिए।",
+             "Main abhi yeh check nahi kar paayi, aur andaaza nahi lagaungi. Thodi der mein phir poochiye.")
+    }
+    /// R3: the confirm names what triggered it (G3 a saved value, G8 a relation word, G1 a number).
+    /// D1: the phone didn't know a non-live answer. Nothing goes out unless the user says yes to this exact line.
+    public static func offerCheck(_ q: String, _ l: ReplyLang) -> String {
+        let line = q.trimmingCharacters(in: CharacterSet(charactersIn: " ?.!।"))
+        return pick(l, "Want me to check online? I'd send only: '\(line)'.",
+                    "क्या मैं ऑनलाइन देखूँ? मैं सिर्फ़ यह भेजूँगी: '\(line)'।",
+                    "Online check karun? Main sirf yeh bhejungi: '\(line)'.")
+    }
+    public static func confirmSearch(_ q: String, _ l: ReplyLang, rule: String, match: String) -> String {
+        guard !match.isEmpty else { return confirmSearch(q, l) }
+        let line = q.trimmingCharacters(in: CharacterSet(charactersIn: " ?.!।"))
+        let send = pick(l, " Send '\(line)'?", " '\(line)' भेजूँ?", " '\(line)' bhejun?")
+        switch rule {
+        case "G3": return pick(l, "That includes '\(match)', which you told me.", "इसमें '\(match)' है, जो आपने मुझे बताया था।",
+                               "Ismein '\(match)' hai, jo aapne mujhe bataya tha.") + send
+        case "G8": return pick(l, "That mentions your \(match).", "इसमें '\(match)' का ज़िक्र है।", "Ismein '\(match)' ka zikr hai.") + send
+        case "G1": return pick(l, "That includes the number \(match).", "इसमें नंबर \(match) है।", "Ismein number \(match) hai.") + send
+        default: return confirmSearch(q, l)
+        }
     }
     public static func confirmSearch(_ q: String, _ l: ReplyLang) -> String {
         pick(l, "I'll search online for: \"\(q)\". Nothing else gets sent. OK?",

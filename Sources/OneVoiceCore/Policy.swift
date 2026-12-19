@@ -11,6 +11,8 @@ public struct Policy: Codable, Sendable {
     // Routing
     public var complexMinWords = 14           // long "explain / compare / why" questions may use the cloud
     public var cloudForComplex = true
+    public var selfCheckRoute = false       // off: regressed the Mac suites (19 Dec); the on-phone answer starts with [answer]/[escalate]; escalate → cloud model or queue
+    public var autoEscalate = false           // D1: off. The phone offers "Want me to check online?" and sends the exact line only on yes
     public var cloudTimeoutS = 6.0
     // Cost
     public var cloudBudgetINR = 0.80          // per conversation
@@ -23,9 +25,20 @@ public struct Policy: Codable, Sendable {
     // Replies
     public var maxReplyTokens = 90
     public var memoryTopK = 5
-    public var historyTurns = 4
+    public var historyTurns = 4               // used only when fullHistory is false
+    public var fullHistory = true             // on: Mac suites +4 −1 (19 Dec); whole conversation (minus vault and camera turns) up to historyTokenBudget
+    public var historyTokenBudget = 3000
+    public var stablePrompt = false           // off: regressed memory answers (19 Dec); one system prompt for every route; per-turn rules go in the user message
 
     public init() {}
+
+    /// This policy with some keys replaced (the phone self-test runs a suite on the old and new paths).
+    public func merged(with obj: [String: Any]) -> Policy {
+        guard var base = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(self)) as? [String: Any] else { return self }
+        for (k, v) in obj { base[k] = v }
+        guard let data = try? JSONSerialization.data(withJSONObject: base), let p = try? JSONDecoder().decode(Policy.self, from: data) else { return self }
+        return p
+    }
 
     public static func load(from url: URL?) -> Policy {
         guard let url, let data = try? Data(contentsOf: url) else { return Policy() }
