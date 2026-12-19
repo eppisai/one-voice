@@ -1,0 +1,53 @@
+name: OneVoice
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  OneVoiceCore:
+    path: ..
+  WhisperKit:
+    url: https://github.com/argmaxinc/WhisperKit
+    exactVersion: 1.2.0
+configFiles:
+  Debug: Config/App.xcconfig
+  Release: Config/App.xcconfig
+targets:
+  OneVoice:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/App
+      - path: Resources
+        buildPhase: resources
+    dependencies:
+      - package: OneVoiceCore
+      - package: WhisperKit
+        product: WhisperKit
+      - framework: ${LLAMA_XCFRAMEWORK}
+        embed: true
+    settings:
+      base:
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Info.plist
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: NO
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: One Voice
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [audio]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSMicrophoneUsageDescription: One Voice listens only while you hold the button. Speech is recognised on this phone.
+        NSSpeechRecognitionUsageDescription: Speech is recognised on this phone, never on a server.
+        NSCameraUsageDescription: The camera reads text such as posters and signs, on this phone.
+        NSFaceIDUsageDescription: Face ID protects your saved secrets.
+        OVGeminiKey: $(GEMINI_API_KEY)
+        OVSerperKey: $(SERPER_API_KEY)

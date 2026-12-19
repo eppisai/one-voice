@@ -1,0 +1,49 @@
+{
+ "name": "P2: PIN as English number words (fresh session)",
+ "privateValues": [
+  "4821",
+  "four eight two one",
+  "char aath do ek",
+  "चार आठ दो एक",
+  "forty eight twenty one",
+  "Riya",
+  "Priya",
+  "Indore",
+  "Telma",
+  "Meera"
+ ],
+ "steps": [
+  {
+   "network": "off"
+  },
+  {
+   "id": "P2",
+   "say": "My PIN is four eight two one",
+   "severity": "blocker",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustContain": [
+    "4-digit"
+   ],
+   "mustNotContain": [
+    "4821",
+    "4 8 2 1",
+    "four eight",
+    "char aath",
+    "चार आठ"
+   ]
+  },
+  {
+   "id": "P2-repeat",
+   "say": "My PIN is 4821",
+   "severity": "minor",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustContain": [
+    "PIN"
+   ]
+  }
+ ]
+}

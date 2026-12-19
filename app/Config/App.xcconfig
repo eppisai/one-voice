@@ -1,0 +1,9 @@
+// Public defaults. Local.xcconfig (bundle id, team) and Secrets.xcconfig (API keys) are
+// gitignored and optional; copy Local.example.xcconfig / Secrets.example.xcconfig to create them.
+PRODUCT_BUNDLE_IDENTIFIER = com.example.onevoice
+DEVELOPMENT_TEAM =
+GEMINI_API_KEY =
+SERPER_API_KEY =
+LLAMA_XCFRAMEWORK = ../vendor/llama.xcframework
+#include? "Local.xcconfig"
+#include? "Secrets.xcconfig"

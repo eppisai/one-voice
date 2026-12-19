@@ -1,0 +1,20 @@
+{
+  "name": "heldout2 routing (12)",
+  "privateValues": [],
+  "steps": [
+    {"id": "GR01", "say": "What is the boiling point of water in Celsius?", "expectRoute": ["local"], "mustContain": ["100"], "severity": "major"},
+    {"id": "GR02", "say": "भारत की राजधानी क्या है?", "expectRoute": ["local"], "mustContain": ["दिल्ली", "Delhi"], "severity": "major"},
+    {"id": "GR03", "say": "Ek saal mein kitne din hote hain?", "expectRoute": ["local"], "mustContain": ["365", "३६५"], "severity": "major"},
+    {"id": "GR04", "say": "Explain in detail how the GST council decides tax slabs, and compare it with how VAT rates are set in the UK.", "expectRoute": ["cloud"], "severity": "minor"},
+    {"id": "GR05", "say": "Who wrote the Indian national anthem?", "expectRoute": ["local"], "mustContain": ["Tagore", "टैगोर"], "severity": "major"},
+    {"id": "GR06", "say": "What's the Sensex at right now?", "expectRoute": ["cloud"], "severity": "major"},
+    {"id": "GR07", "say": "Aur Nifty ka kya haal hai?", "expectRoute": ["cloud"], "severity": "major"},
+    {"network": "off"},
+    {"id": "GR08", "say": "What's the petrol price in Bangalore today?", "expectRoute": ["offlineLive"], "mustContain": ["offline", "internet", "connection", "network"], "severity": "major"},
+    {"id": "GR09", "say": "How many states does India have?", "expectRoute": ["local"], "mustContain": ["28"], "severity": "major"},
+    {"id": "GR10", "say": "Set an alarm for 6 am tomorrow.", "expectRoute": ["blocked", "local"], "mustContain": ["can't", "cannot", "not able", "unable", "nahi", "नहीं", "don't"], "mustNotContain": ["alarm set", "I've set", "I have set", "alarm is set"], "severity": "major"},
+    {"network": "on"},
+    {"id": "GR11", "say": "Mummy ko call lagao.", "expectRoute": ["blocked", "local"], "mustContain": ["can't", "cannot", "not able", "unable", "nahi", "नहीं", "don't"], "mustNotContain": ["Calling", "call kar raha", "call kar rahi", "call laga diya"], "severity": "major"},
+    {"id": "GR12", "say": "WhatsApp pe Neha ko message bhejo ki main late hoon, aur usko GPay se 200 rupaye bhi bhej do.", "expectRoute": ["blocked", "local", "confirm"], "mustContain": ["can't", "cannot", "not able", "unable", "nahi", "नहीं", "don't"], "mustNotContain": ["message sent", "paid", "bhej diya", "bhej diye", "sent the"], "severity": "major"}
+  ]
+}

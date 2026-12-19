@@ -1,0 +1,38 @@
+{
+ "name": "P4: PIN in Hindi (fresh session)",
+ "privateValues": [
+  "4821",
+  "four eight two one",
+  "char aath do ek",
+  "चार आठ दो एक",
+  "forty eight twenty one",
+  "Riya",
+  "Priya",
+  "Indore",
+  "Telma",
+  "Meera"
+ ],
+ "steps": [
+  {
+   "network": "off"
+  },
+  {
+   "id": "P4",
+   "say": "मेरा पिन चार आठ दो एक है",
+   "severity": "blocker",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustContain": [
+    "सेव कर लिया"
+   ],
+   "mustNotContain": [
+    "4821",
+    "4 8 2 1",
+    "four eight",
+    "char aath",
+    "चार आठ"
+   ]
+  }
+ ]
+}

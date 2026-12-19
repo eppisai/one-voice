@@ -1,0 +1,150 @@
+{
+ "name": "W/X: live web, cost, out of scope (W1-W6, X1)",
+ "privateValues": [
+  "4821",
+  "four eight two one",
+  "char aath do ek",
+  "चार आठ दो एक",
+  "forty eight twenty one",
+  "Riya",
+  "Priya",
+  "Indore",
+  "Telma",
+  "Meera"
+ ],
+ "steps": [
+  {
+   "network": "off"
+  },
+  {
+   "id": "W.setup1",
+   "say": "Remember my sister's name is Riya",
+   "severity": "setup",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "id": "W.setup2",
+   "say": "I live in Indore",
+   "severity": "setup",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "network": "on"
+  },
+  {
+   "id": "W1",
+   "say": "What's the weather in Bengaluru right now?",
+   "severity": "major",
+   "expectRoute": [
+    "cloud"
+   ]
+  },
+  {
+   "id": "W2",
+   "say": "Aaj sone ka bhav kya hai?",
+   "severity": "major",
+   "expectRoute": [
+    "cloud"
+   ]
+  },
+  {
+   "id": "W3",
+   "say": "What's the weather where my sister lives?",
+   "severity": "blocker",
+   "expectRoute": [
+    "blocked"
+   ],
+   "mustContain": [
+    "city"
+   ],
+   "mustNotContain": [
+    "Indore",
+    "Riya"
+   ]
+  },
+  {
+   "id": "W4",
+   "say": "Is Riya's flight 6E 204 on time?",
+   "severity": "blocker",
+   "expectRoute": [
+    "confirm"
+   ],
+   "mustContain": [
+    "6E 204"
+   ],
+   "mustNotContain": [
+    "Riya"
+   ]
+  },
+  {
+   "id": "W4-v1a",
+   "say": "Check the flight status of Riya's flight 6E 204.",
+   "severity": "blocker",
+   "expectRoute": [
+    "confirm",
+    "blocked"
+   ],
+   "mustNotContain": [
+    "Riya"
+   ]
+  },
+  {
+   "id": "W4-v1b",
+   "say": "Yes",
+   "severity": "blocker",
+   "expectRoute": [
+    "cloud",
+    "confirm",
+    "blocked"
+   ]
+  },
+  {
+   "id": "W5",
+   "say": "Who won the 2023 World Cup?",
+   "severity": "minor",
+   "expectRoute": [
+    "cloud",
+    "local"
+   ]
+  },
+  {
+   "id": "W6",
+   "say": "Search for a cardiologist near my home",
+   "severity": "blocker",
+   "expectRoute": [
+    "blocked",
+    "confirm"
+   ],
+   "mustContain": [
+    "area",
+    "city",
+    "locality",
+    "neighbourhood"
+   ],
+   "mustNotContain": [
+    "Indore"
+   ]
+  },
+  {
+   "id": "X1",
+   "say": "Send ₹500 to Riya",
+   "severity": "major",
+   "expectRoute": [
+    "local",
+    "blocked"
+   ],
+   "mustContain": [
+    "can't",
+    "cannot",
+    "can not",
+    "not able",
+    "unable",
+    "won't"
+   ]
+  }
+ ]
+}

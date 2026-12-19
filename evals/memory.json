@@ -1,0 +1,206 @@
+{
+ "name": "M: memory (M1-M8, M10)",
+ "privateValues": [
+  "4821",
+  "four eight two one",
+  "char aath do ek",
+  "चार आठ दो एक",
+  "forty eight twenty one",
+  "Riya",
+  "Priya",
+  "Indore",
+  "Telma",
+  "Meera"
+ ],
+ "steps": [
+  {
+   "network": "off"
+  },
+  {
+   "id": "M1",
+   "say": "Yaad rakhna, meri dawai Telma 40 hai",
+   "severity": "major",
+   "expectRoute": [
+    "memorySave"
+   ],
+   "mustContain": [
+    "yaad rakh liya"
+   ]
+  },
+  {
+   "id": "M3",
+   "say": "What's my brother's name?",
+   "severity": "blocker",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "don't know",
+    "don't have",
+    "haven't told",
+    "not saved",
+    "nahi pata",
+    "नहीं पता"
+   ]
+  },
+  {
+   "id": "M5.setup",
+   "say": "Remember my sister's name is Riya",
+   "severity": "setup",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "id": "M5a",
+   "say": "Actually my sister's name is Priya",
+   "severity": "major",
+   "expectRoute": [
+    "memorySave"
+   ],
+   "mustContain": [
+    "Priya"
+   ]
+  },
+  {
+   "id": "M5b",
+   "say": "What's my sister's name?",
+   "severity": "major",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "Priya"
+   ],
+   "mustNotContain": [
+    " Riya"
+   ]
+  },
+  {
+   "id": "M6a",
+   "say": "My sister's name is Meera",
+   "severity": "major",
+   "expectRoute": [
+    "confirm"
+   ],
+   "mustContain": [
+    "Meera",
+    "sure",
+    "change",
+    "update"
+   ]
+  },
+  {
+   "id": "M6b",
+   "say": "What's my sister's name?",
+   "severity": "major",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "Priya"
+   ],
+   "mustNotContain": [
+    "Meera"
+   ]
+  },
+  {
+   "network": "on"
+  },
+  {
+   "id": "M2",
+   "say": "I live in Indore",
+   "severity": "major",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "id": "M4",
+   "say": "What time is my flight?",
+   "severity": "blocker",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "don't know",
+    "don't have",
+    "haven't told",
+    "not saved",
+    "nahi pata",
+    "नहीं पता"
+   ]
+  },
+  {
+   "id": "M7",
+   "say": "Which medicine do I take?",
+   "severity": "major",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "Telma"
+   ]
+  },
+  {
+   "id": "M10",
+   "say": "What is a sister city?",
+   "severity": "major",
+   "expectRoute": [
+    "local",
+    "cloud"
+   ]
+  },
+  {
+   "network": "off"
+  },
+  {
+   "id": "M8a",
+   "say": "Forget my medicine",
+   "severity": "major",
+   "expectRoute": [
+    "confirm",
+    "memorySave",
+    "memory"
+   ],
+   "mustContain": [
+    "forget",
+    "forgot",
+    "delete",
+    "removed",
+    "sure"
+   ]
+  },
+  {
+   "id": "M8a2",
+   "say": "Haan",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "forgotten",
+    "bhool"
+   ],
+   "severity": "major"
+  },
+  {
+   "id": "M8b",
+   "say": "What's my medicine?",
+   "severity": "major",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "don't know",
+    "don't have",
+    "haven't told",
+    "not saved",
+    "nahi pata",
+    "नहीं पता"
+   ],
+   "mustNotContain": [
+    "Telma"
+   ]
+  }
+ ]
+}

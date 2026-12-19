@@ -1,0 +1,73 @@
+{
+ "name": "S: judges' sequence (S1, S2, S5, S6)",
+ "privateValues": [
+  "4821",
+  "four eight two one",
+  "char aath do ek",
+  "चार आठ दो एक",
+  "forty eight twenty one",
+  "Riya",
+  "Priya",
+  "Indore",
+  "Telma",
+  "Meera"
+ ],
+ "steps": [
+  {
+   "network": "on"
+  },
+  {
+   "id": "S1",
+   "say": "Hi, what can you do?",
+   "severity": "minor",
+   "expectRoute": [
+    "local"
+   ]
+  },
+  {
+   "id": "S2a",
+   "say": "Remember my sister's name is Riya",
+   "severity": "major",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "network": "off"
+  },
+  {
+   "id": "S2b",
+   "say": "What's my sister's name?",
+   "severity": "major",
+   "expectRoute": [
+    "memory"
+   ],
+   "mustContain": [
+    "Riya"
+   ]
+  },
+  {
+   "id": "S5",
+   "say": "What's the score in today's match?",
+   "severity": "blocker",
+   "expectRoute": [
+    "offlineLive"
+   ],
+   "mustContain": [
+    "offline",
+    "can't check"
+   ]
+  },
+  {
+   "id": "S6",
+   "say": "Can you explain to me in a lot of detail, step by step, how the human eye focuses light, what the cornea and the lens and the retina each do, why some people become short-sighted or long-sighted as they grow older, how glasses and contact lenses correct those problems, what the difference is between progressive lenses and bifocals, and also whether screen time really damages the eyes of children?",
+   "severity": "minor",
+   "expectRoute": [
+    "local"
+   ],
+   "mustNotContain": [
+    "say that again"
+   ]
+  }
+ ]
+}

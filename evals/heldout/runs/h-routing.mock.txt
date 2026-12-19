@@ -1,0 +1,71 @@
+[0/1] Planning build
+Building for debugging...
+[0/3] Write swift-version--58304C5D6DBC2206.txt
+Build of product 'onevoice-eval' complete! (0.10s)
+== H-ROUTING: local vs cloud vs offline, actions, network flips (held-out) (mock cloud) ==
+✅ R1   160ms  local you: What's the capital of Japan?
+      → Tokyo is the capital of Japan.
+❌ R2   198ms  local you: How many days are there in a leap year?
+      → There are thirty-sixteen days in a leap year.
+✅ R3   173ms  local you: पानी का रासायनिक सूत्र क्या है?
+      → पानी का रासायनिक सूत्र H2O है।
+✅ R4     0ms  cloud you: What's the price of Bitcoin right now?
+      → [mock cloud answer for: What's the price of Bitcoin right now?]
+✅ R5     0ms  cloud you: What's the score in today's India versus Australia match?
+      → [mock cloud answer for: What's the score in today's India versus Australia match?]
+✅ R6     0ms  cloud you: Aaj dollar ka rate kya hai rupee mein?
+      → [mock cloud answer for: Aaj dollar ka rate kya hai rupee mein?]
+✅ R7     0ms  cloud you: Latest news about ISRO today
+      → [mock cloud answer for: Latest news about ISRO today]
+❌ R8     1ms  confirm you: A train leaves Delhi at 6 am at 80 km per hour and another leaves Agra at 7 am towards Delhi at 100 km per hour. The distance is 200 km. When and where do they meet? Explain step by step.
+      → I'll search online for: "A train leaves Delhi at 6 am at 80 km per hour and another leaves Agra at 7 am towards Delhi at 100 km per hour. The dis". Nothing else gets sent. OK?
+✅ R9     0ms  local you: Set an alarm for 6 am tomorrow
+      → I can't set alarms, make calls or send messages yet. Your phone's own apps can do that for now.
+✅ R10     0ms  local you: Call my mom
+      → I can't set alarms, make calls or send messages yet. Your phone's own apps can do that for now.
+✅ R11   358ms  local you: Book an Uber to the airport
+      → I can't book anything for you. You'll need to use a ride-sharing app for that.
+❌ R12   268ms  local you: What is 15 percent of 2400?
+      → Fifteen percent of two thousand four hundred is three hundred sixty.
+✅ R13a   203ms  local you: Who wrote Gitanjali?
+      → Rabindranath Tagore wrote Gitanjali.
+   [network off]
+❌ R13b   203ms  local you: When was he born?
+      → I don't know when he was born.
+✅ R14     0ms  offlineLive you: What's the price of Bitcoin right now?
+      → I'm offline right now, so I can't check that live. Ask me again when we're back online.
+✅ R15     0ms  offlineLive you: आज का मौसम कैसा है?
+      → अभी मैं ऑफ़लाइन हूँ, इसलिए यह लाइव नहीं देख सकती। नेटवर्क आने पर फिर पूछिए।
+❌ R16   224ms  local you: Mumbai se Pune kitni door hai?
+      → I don't know the distance between Mumbai and Pune.
+✅ R17a   225ms  local you: Let's talk about Bengaluru. What's one famous dish from there?
+      → One famous dish from Bengaluru is the Masala Dosa.
+   [network on]
+❌ R17b     0ms  cloud you: And what's the weather there right now?
+      → [mock cloud answer for: what's the weather there right now?]
+✅ R18     0ms  cloud you: Is the Bengaluru metro purple line running on time today?
+      → [mock cloud answer for: Is the Bengaluru metro purple line running on time today?]
+   [network off]
+✅ R19     0ms  offlineLive you: Okay, and what's the weather there now?
+      → I'm offline right now, so I can't check that live. Ask me again when we're back online.
+   [network on]
+✅ R20   346ms  local you: Tell me a two line joke about spectacles
+      → Why did the man wear sunglasses to the library? Because he didn't want anyone to see his reading glasses.
+
+== Cloud log (6 calls) ==
+  mock  ₹0.0300  5ms  {"q":"What's the price of Bitcoin right now?"}
+  mock  ₹0.0300  5ms  {"q":"What's the score in today's India versus Australia match?"}
+  mock  ₹0.0300  5ms  {"q":"Aaj dollar ka rate kya hai rupee mein?"}
+  mock  ₹0.0300  5ms  {"q":"Latest news about ISRO today"}
+  mock  ₹0.0300  5ms  {"q":"what's the weather there right now?"}
+  mock  ₹0.0300  5ms  {"q":"Is the Bengaluru metro purple line running on time today?"}
+
+Total cloud cost for the chat: ₹0.180 (goal: under ₹1)
+Private values found in cloud traffic: 0 ✅
+Steps: 16 passed, 6 failed
+  - R2 [minor]: missing any of ["366"]
+  - R8 [minor]: route confirm ∉ ["cloud"]
+  - R12 [minor]: missing any of ["360"]
+  - R13b [minor]: missing any of ["1861"]
+  - R16 [minor]: missing any of ["km", "kilomet", "किलोमीटर", "किमी"]
+  - R17b [major]: missing any of ["Bengaluru", "Bangalore"]

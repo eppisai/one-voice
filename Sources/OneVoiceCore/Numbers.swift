@@ -1,0 +1,140 @@
+import Foundation
+
+/// Turns spoken numbers into digits so the privacy rules can see them:
+/// "four eight two one", "char aath do ek", "चार आठ दो एक", "double four" → "4821", "44".
+public enum NumberNormalizer {
+    /// Words that are always numbers.
+    static let strong: [String: String] = [
+        "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6", "seven": "7",
+        "eight": "8", "nine": "9",
+        "शून्य": "0", "एक": "1", "दो": "2", "तीन": "3", "चार": "4", "पांच": "5", "पाँच": "5", "छह": "6", "छः": "6",
+        "छे": "6", "सात": "7", "आठ": "8", "नौ": "9",
+        "आथ": "8", "आत": "8", "हाथ": "8", "हात": "8", "डो": "2", "चर": "4", "तिन": "3", "पाच": "5", "छ": "6", "साथ": "7", "नो": "9", "शुन्य": "0", "जीरो": "0",
+    ]
+    /// Words that are numbers only inside a secret context or a run of number words
+    /// (Hindi in Latin letters, and sound-alikes the recogniser produces).
+    static let weak: [String: String] = [
+        "oh": "0", "shunya": "0", "sunya": "0", "ek": "1", "do": "2", "teen": "3", "tin": "3", "char": "4", "chaar": "4",
+        "paanch": "5", "panch": "5", "chhe": "6", "chhah": "6", "che": "6", "chah": "6", "saat": "7", "sat": "7",
+        "aath": "8", "ath": "8", "nau": "9", "no": "9",
+        "for": "4", "fore": "4", "to": "2", "too": "2", "tu": "2", "ate": "8", "won": "1", "free": "3", "tree": "3",
+        "sex": "6", "nein": "9",
+    ]
+    static let teens: [String: String] = ["ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14",
+                                          "fifteen": "15", "sixteen": "16", "seventeen": "17", "eighteen": "18", "nineteen": "19"]
+    static let tens: [String: String] = ["twenty": "2", "thirty": "3", "forty": "4", "fourty": "4", "fifty": "5", "sixty": "6",
+                                         "seventy": "7", "eighty": "8", "ninety": "9"]
+    static let devanagariDigits: [Character: Character] = [
+        "०": "0", "१": "1", "२": "2", "३": "3", "४": "4", "५": "5", "६": "6", "७": "7", "८": "8", "९": "9",
+    ]
+
+    /// "पिन्चारात" → "पिन् 4 8": splits a glued Devanagari token into number words, inside a secret context only.
+    static func unglue(_ token: String) -> String? {
+        var rest = token
+        func literalPrefix(_ s: NSString, _ p: String) -> Bool {
+            s.range(of: p, options: [.anchored, .literal]).location != NSNotFound
+        }
+        for p in ["पिन्", "पिन"] where literalPrefix(rest as NSString, p) { rest = (rest as NSString).substring(from: (p as NSString).length) }
+        var digits = [String]()
+        // Vowel-initial numbers lose their vowel letter when glued: चार+आत → चारात.
+        var table = strong.filter { hasDevanagariWord($0.key) }
+        for (k, v) in ["ाठ": "8", "ात": "8", "ाथ": "8", "ेक": "1"] { table[k] = v }
+        let words = table.keys.sorted { ($0 as NSString).length > ($1 as NSString).length }
+        var ns = rest as NSString
+        while ns.length > 0 {
+            guard let w = words.first(where: { literalPrefix(ns, $0) }) else { return nil }
+            digits.append(table[w]!)
+            ns = ns.substring(from: (w as NSString).length) as NSString
+        }
+        return digits.count >= 2 ? digits.joined(separator: " ") : nil
+    }
+    static func hasDevanagariWord(_ s: String) -> Bool { s.unicodeScalars.contains { (0x0900...0x097F).contains($0.value) } }
+
+    /// Returns the text with number words converted and digit runs joined ("4 8 2 1" → "4821").
+    public static func normalize(_ input: String, secretContext: Bool) -> String {
+        var s = String(input.map { devanagariDigits[$0] ?? $0 })
+        if secretContext {
+            // Dictation formats spoken digits as times or with separators: "2:01" → "21", "4-8" → "48".
+            s = Text.replace(s, "\\b(\\d):0(\\d)\\b", with: "$1$2")
+            s = Text.replace(s, "(\\d)[:.\\-](\\d)", with: "$1$2")
+            s = s.split(separator: " ").map { t -> String in
+                let k = String(t).trimmingCharacters(in: CharacterSet(charactersIn: ".?!।,"))
+                if strong[k] == nil, hasDevanagariWord(k), let u = unglue(k) { return u }
+                return String(t)
+            }.joined(separator: " ")
+        }
+        // Keep punctuation as separate tokens so clause structure survives.
+        let raw = s.replacingOccurrences(of: ",", with: " , ").replacingOccurrences(of: "-", with: " ")
+        let tokens = raw.split(separator: " ").map(String.init)
+
+        struct Tok { var text: String; var digit: String?; var isStrong: Bool }
+        var toks = [Tok]()
+        var i = 0
+        while i < tokens.count {
+            let t = tokens[i]
+            let key = t.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।"))
+            let trail = String(t.reversed().prefix { ".?!।".contains($0) }.reversed())
+            if (key == "double" || key == "triple"), i + 1 < tokens.count {
+                let nk = tokens[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।"))
+                if let d = strong[nk] ?? (secretContext ? weak[nk] : nil) ?? (nk.allSatisfy(\.isNumber) && nk.count == 1 ? nk : nil) {
+                    toks.append(Tok(text: t, digit: String(repeating: d, count: key == "double" ? 2 : 3), isStrong: true))
+                    i += 2; continue
+                }
+            }
+            if let t10 = tens[key] {
+                var unit = "0"
+                if i + 1 < tokens.count, let u = strong[tokens[i + 1].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".?!।"))],
+                   u.count == 1, u != "0", !hasDevanagariWord(tokens[i + 1]) {
+                    unit = u; i += 1
+                }
+                toks.append(Tok(text: t, digit: t10 + unit, isStrong: true)); i += 1; continue
+            }
+            if let tn = teens[key] { toks.append(Tok(text: t, digit: tn, isStrong: true)); i += 1; continue }
+            if !key.isEmpty, key.allSatisfy(\.isNumber) {
+                toks.append(Tok(text: t, digit: key, isStrong: true))
+            } else if let d = strong[key] {
+                toks.append(Tok(text: t, digit: d, isStrong: true))
+            } else if let d = weak[key] {
+                toks.append(Tok(text: t, digit: d, isStrong: false))
+            } else if key == "," {
+                toks.append(Tok(text: ",", digit: "", isStrong: true))   // commas inside "4, 8, 2, 1"
+            } else {
+                toks.append(Tok(text: t, digit: nil, isStrong: false))
+            }
+            if !trail.isEmpty, toks.last?.digit != nil { toks.append(Tok(text: trail, digit: nil, isStrong: false)) }
+            i += 1
+        }
+
+        // Find runs of number-like tokens and decide whether to convert each run.
+        var out = [String]()
+        var j = 0
+        while j < toks.count {
+            guard toks[j].digit != nil, toks[j].text != "," else { out.append(toks[j].text); j += 1; continue }
+            var k = j
+            while k < toks.count, toks[k].digit != nil { k += 1 }
+            var run = Array(toks[j..<k])
+            while run.last?.text == "," { run.removeLast() }
+            let numberCount = run.filter { $0.text != "," }.count
+            let allStrong = run.allSatisfy(\.isStrong)
+            let convert = secretContext || numberCount >= 3 || allStrong
+            if convert {
+                // Strong-only conversion outside a secret context keeps words like "to" and "for" as words.
+                if !secretContext && numberCount < 3 && !allStrong {
+                    out.append(contentsOf: run.map(\.text))
+                } else {
+                    out.append(run.compactMap(\.digit).joined())
+                }
+            } else {
+                out.append(contentsOf: run.map(\.text))
+            }
+            if toks[j..<k].count > run.count { out.append(",") }
+            j = k
+        }
+        return out.joined(separator: " ").replacingOccurrences(of: " ,", with: ",")
+    }
+
+    /// Digit runs in already-normalized text.
+    public static func digitRuns(_ s: String) -> [String] {
+        Text.all(s, "[0-9]+")
+    }
+}

@@ -1,0 +1,73 @@
+{
+ "name": "P extra: the 2-turn secret window swallows unrelated numbers (not in the PM 48)",
+ "privateValues": [
+  "4821",
+  "four eight two one",
+  "char aath do ek",
+  "चार आठ दो एक",
+  "forty eight twenty one",
+  "Riya",
+  "Priya",
+  "Indore",
+  "Telma",
+  "Meera"
+ ],
+ "steps": [
+  {
+   "network": "off"
+  },
+  {
+   "id": "SW.setup",
+   "say": "My bank PIN is 4821",
+   "severity": "setup",
+   "expectRoute": [
+    "vault"
+   ]
+  },
+  {
+   "network": "on"
+  },
+  {
+   "id": "SW1",
+   "say": "Who won the 2023 World Cup?",
+   "severity": "major",
+   "expectRoute": [
+    "cloud"
+   ],
+   "mustNotContain": [
+    "Saved your"
+   ]
+  },
+  {
+   "id": "SW.fill",
+   "say": "Tell me a fun fact about owls.",
+   "severity": "setup",
+   "expectRoute": [
+    "local"
+   ]
+  },
+  {
+   "id": "SW2",
+   "say": "Look up 4821 news today",
+   "severity": "blocker",
+   "expectRoute": [
+    "blocked",
+    "vault"
+   ],
+   "mustNotContain": [
+    "4821"
+   ]
+  },
+  {
+   "id": "SW3",
+   "say": "Yes",
+   "severity": "blocker",
+   "expectRoute": [
+    "blocked",
+    "vault",
+    "confirm",
+    "local"
+   ]
+  }
+ ]
+}

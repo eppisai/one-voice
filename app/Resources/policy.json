@@ -1,0 +1,19 @@
+{
+  "secretWindowTurns": 2,
+  "maxDigitRun": 2,
+  "maxQueryChars": 160,
+  "memoryMatchAction": "confirm",
+  "complexMinWords": 14,
+  "cloudForComplex": true,
+  "cloudTimeoutS": 6.0,
+  "cloudBudgetINR": 0.80,
+  "maxTurnCostINR": 0.30,
+  "usdToINR": 92.42,
+  "geminiInputUSDPerM": 0.30,
+  "geminiOutputUSDPerM": 2.50,
+  "serperUSDPerQuery": 0.001,
+  "geminiModel": "gemini-3.5-flash-lite",
+  "maxReplyTokens": 90,
+  "memoryTopK": 5,
+  "historyTurns": 4
+}

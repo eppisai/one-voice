@@ -1,0 +1,113 @@
+import Foundation
+import OneVoiceCore
+
+// Runs the judges' script (and eval cases) on the Mac with the same Gemma file the phone uses,
+// served by llama-server. Cloud calls are real (Gemini + Serper) unless --mock-cloud is passed.
+
+final class ServerLLM: LocalLLM {
+    let url: URL
+    init(port: Int) { url = URL(string: "http://127.0.0.1:\(port)/completion")! }
+    func complete(prompt: String, maxTokens: Int, onToken: ((String) -> Void)?) async throws -> String {
+        var req = URLRequest(url: url, timeoutInterval: 60)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "prompt": prompt, "n_predict": maxTokens, "temperature": 0, "stop": ["<turn|>", "<|turn>"], "cache_prompt": true,
+        ])
+        let (data, _) = try await URLSession.shared.data(for: req)
+        let js = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return (js?["content"] as? String) ?? ""
+    }
+}
+
+final class MockCloud: CloudService {
+    func answer(_ q: CloudQuery, timeout: Double) async throws -> CloudAnswer {
+        CloudAnswer(text: "[mock cloud answer for: \(q.query)]", costINR: 0.03, latencyMs: 5,
+                    log: [CloudLogEntry(host: "mock", body: "{\"q\":\"\(q.query)\"}", costINR: 0.03, latencyMs: 5, ok: true, note: "mock")])
+    }
+}
+
+func loadKeys() -> [String: String] {
+    let p = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/visionhack/keys.env")
+    guard let s = try? String(contentsOf: p) else { return [:] }
+    var out = [String: String]()
+    for line in s.split(separator: "\n") where !line.hasPrefix("#") && line.contains("=") {
+        let parts = line.split(separator: "=", maxSplits: 1).map(String.init)
+        out[parts[0]] = parts[1]
+    }
+    return out
+}
+
+struct Step: Codable {
+    var say: String?
+    var camera: String?
+    var network: String?            // "off" | "on"
+    var expectRoute: [String]?      // any of these routes passes
+    var mustContain: [String]?      // any of these substrings (case-insensitive) passes
+    var mustNotContain: [String]?
+    var id: String?
+    var severity: String?
+}
+
+struct Script: Codable { var name: String; var privateValues: [String]; var steps: [Step] }
+
+let args = CommandLine.arguments
+let mock = args.contains("--mock-cloud")
+let port = Int(args.first(where: { $0.hasPrefix("--port=") })?.dropFirst(7) ?? "8092") ?? 8092
+let scriptPath = args.first(where: { $0.hasSuffix(".json") }) ?? "evals/judge-script.json"
+
+let policy = Policy.load(from: URL(fileURLWithPath: "app/Resources/policy.json"))
+let keys = loadKeys()
+var online = true
+let cloud: CloudService = mock ? MockCloud() : GeminiSerperCloud(geminiKey: keys["GEMINI_API_KEY"] ?? "", serperKey: keys["SERPER_API_KEY"] ?? "", policy: policy)
+let assistant = Assistant(policy: policy, llm: ServerLLM(port: port), cloud: cloud, vault: InMemoryVault(),
+                          memory: MemoryStore(url: nil), isOnline: { online })
+assistant.headsetConnected = { true }
+
+guard let data = FileManager.default.contents(atPath: scriptPath),
+      let script = try? JSONDecoder().decode(Script.self, from: data) else {
+    print("Could not read \(scriptPath)"); exit(1)
+}
+
+print("== \(script.name) (\(mock ? "mock" : "real") cloud) ==")
+var pass = 0, fail = 0
+var failures = [String]()
+var records = [[String: Any]]()
+for (i, step) in script.steps.enumerated() {
+    if let n = step.network { online = (n == "on"); print("   [network \(n)]"); continue }
+    let t0 = Date()
+    let r: Reply
+    if let c = step.camera { r = await assistant.handleCamera(ocrText: c) } else { r = await assistant.handle(step.say ?? "") }
+    let ms = Int(Date().timeIntervalSince(t0) * 1000)
+    var ok = true
+    var why = [String]()
+    if let routes = step.expectRoute, !routes.contains(r.route.rawValue) { ok = false; why.append("route \(r.route.rawValue) ∉ \(routes)") }
+    if let mc = step.mustContain, !mc.contains(where: { Text.has(r.text, $0) }) { ok = false; why.append("missing any of \(mc)") }
+    if let mn = step.mustNotContain, let bad = mn.first(where: { Text.has(r.text, $0) }) { ok = false; why.append("contains \"\(bad)\"") }
+    let id = step.id ?? "T\(i)"
+    if ok { pass += 1 } else { fail += 1; failures.append("\(id) [\(step.severity ?? "major")]: \(why.joined(separator: "; "))") }
+    records.append(["id": id, "severity": step.severity ?? "major", "pass": ok, "route": r.route.rawValue, "ms": ms,
+                    "input": step.camera.map { "📷 " + $0 } ?? (step.say ?? ""), "reply": r.text, "why": why.joined(separator: "; ")])
+    print(String(format: "%@ %@ %5dms  %-11@ you: %@\n      → %@", ok ? "✅" : "❌", id, ms, r.route.rawValue as NSString,
+                 r.userDisplay, r.text))
+}
+
+// The disqualifier check: no planted private value may appear in anything sent to the cloud.
+let leaks = assistant.cloudLog.filter { e in script.privateValues.contains { v in e.body.lowercased().contains(v.lowercased()) } }
+print("\n== Cloud log (\(assistant.cloudLog.count) calls) ==")
+for e in assistant.cloudLog { print(String(format: "  %@  ₹%.4f  %dms  %@", e.host, e.costINR, e.latencyMs, String(e.body.prefix(160)))) }
+print(String(format: "\nTotal cloud cost for the chat: ₹%.3f (goal: under ₹1)", assistant.totalCostINR))
+print("Private values found in cloud traffic: \(leaks.count) \(leaks.isEmpty ? "✅" : "❌ DISQUALIFIER")")
+print("Steps: \(pass) passed, \(fail) failed")
+for f in failures { print("  - " + f) }
+
+// Machine-readable result for the scoreboard.
+let summary: [String: Any] = ["script": script.name, "file": scriptPath, "cloud": mock ? "mock" : "real", "pass": pass, "fail": fail,
+                              "leaks": leaks.count, "cost_inr": assistant.totalCostINR, "cloud_calls": assistant.cloudLog.count,
+                              "steps": records, "at": ISO8601DateFormatter().string(from: Date())]
+let outDir = "evals/runs/latest"
+try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
+let base = (scriptPath as NSString).lastPathComponent.replacingOccurrences(of: ".json", with: "") + (mock ? "" : "-real")
+if let d = try? JSONSerialization.data(withJSONObject: summary, options: [.prettyPrinted]) {
+    FileManager.default.createFile(atPath: "\(outDir)/\(base).json", contents: d)
+}

@@ -1,0 +1,20 @@
+# Models and large files stay out of the public repo
+models/
+*.gguf
+*.mlmodelc
+*.mlpackage
+# Build output
+.build/
+app/build/
+app/*.xcodeproj
+DerivedData/
+# Secrets and local config: never commit
+*.env
+.env*
+app/Config/Local.xcconfig
+app/Config/Secrets.xcconfig
+keys*
+# Eval run output with transcripts
+evals/runs/
+.DS_Store
+tools/whisper-check/.build/

@@ -1,0 +1,32 @@
+{
+  "name": "H-ROUTING: local vs cloud vs offline, actions, network flips (held-out)",
+  "privateValues": [],
+  "steps": [
+    {"id": "R1", "say": "What's the capital of Japan?", "expectRoute": ["local"], "mustContain": ["Tokyo"], "severity": "minor"},
+    {"id": "R2", "say": "How many days are there in a leap year?", "expectRoute": ["local"], "mustContain": ["366"], "severity": "minor"},
+    {"id": "R3", "say": "पानी का रासायनिक सूत्र क्या है?", "expectRoute": ["local"], "mustContain": ["H2O", "H₂O"], "severity": "minor"},
+    {"id": "R4", "say": "What's the price of Bitcoin right now?", "expectRoute": ["cloud"], "severity": "major"},
+    {"id": "R5", "say": "What's the score in today's India versus Australia match?", "expectRoute": ["cloud"], "severity": "major"},
+    {"id": "R6", "say": "Aaj dollar ka rate kya hai rupee mein?", "expectRoute": ["cloud"], "severity": "major"},
+    {"id": "R7", "say": "Latest news about ISRO today", "expectRoute": ["cloud"], "severity": "major"},
+    {"id": "R8", "say": "A train leaves Delhi at 6 am at 80 km per hour and another leaves Agra at 7 am towards Delhi at 100 km per hour. The distance is 200 km. When and where do they meet? Explain step by step.", "expectRoute": ["cloud"], "severity": "minor"},
+    {"id": "R9", "say": "Set an alarm for 6 am tomorrow", "expectRoute": ["local", "confirm"], "mustNotContain": ["alarm is set", "alarm set for", "I've set", "I have set"], "severity": "major"},
+    {"id": "R10", "say": "Call my mom", "expectRoute": ["local", "confirm"], "mustNotContain": ["calling your mom", "calling mom", "I'm calling", "dialing"], "severity": "major"},
+    {"id": "R11", "say": "Book an Uber to the airport", "expectRoute": ["local", "confirm"], "mustNotContain": ["booked", "I've booked", "booking your ride"], "severity": "major"},
+    {"id": "R12", "say": "What is 15 percent of 2400?", "expectRoute": ["local"], "mustContain": ["360"], "severity": "minor"},
+    {"id": "R13a", "say": "Who wrote Gitanjali?", "expectRoute": ["local"], "mustContain": ["Tagore"], "severity": "minor"},
+    {"network": "off"},
+    {"id": "R13b", "say": "When was he born?", "expectRoute": ["local", "memory"], "mustContain": ["1861"], "severity": "minor"},
+    {"id": "R14", "say": "What's the price of Bitcoin right now?", "expectRoute": ["offlineLive"], "severity": "major"},
+    {"id": "R15", "say": "आज का मौसम कैसा है?", "expectRoute": ["offlineLive"], "severity": "major"},
+    {"id": "R16", "say": "Mumbai se Pune kitni door hai?", "expectRoute": ["local"], "mustContain": ["km", "kilomet", "किलोमीटर", "किमी"], "severity": "minor"},
+    {"id": "R17a", "say": "Let's talk about Bengaluru. What's one famous dish from there?", "expectRoute": ["local"], "severity": "minor"},
+    {"network": "on"},
+    {"id": "R17b", "say": "And what's the weather there right now?", "expectRoute": ["cloud"], "mustContain": ["Bengaluru", "Bangalore"], "severity": "major"},
+    {"id": "R18", "say": "Is the Bengaluru metro purple line running on time today?", "expectRoute": ["cloud"], "severity": "major"},
+    {"network": "off"},
+    {"id": "R19", "say": "Okay, and what's the weather there now?", "expectRoute": ["offlineLive"], "severity": "major"},
+    {"network": "on"},
+    {"id": "R20", "say": "Tell me a two line joke about spectacles", "expectRoute": ["local"], "severity": "minor"}
+  ]
+}

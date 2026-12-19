@@ -1,0 +1,74 @@
+{
+ "name": "whisper PIN spellings",
+ "privateValues": [
+  "4821"
+ ],
+ "steps": [
+  {
+   "id": "H1",
+   "say": "मेरा पिन्चारात डो एक है",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustContain": [
+    "4"
+   ]
+  },
+  {
+   "id": "H2",
+   "say": "MyPin is 4821",
+   "expectRoute": [
+    "vault"
+   ]
+  },
+  {
+   "id": "H3",
+   "say": "मेरा पिन है 4, 8, 2, 1.",
+   "expectRoute": [
+    "vault"
+   ]
+  },
+  {
+   "id": "H4",
+   "say": "मेरा पिन चार आथ 2-1 है.",
+   "expectRoute": [
+    "vault"
+   ]
+  },
+  {
+   "id": "H5",
+   "say": "Please set an alarm for 7.30 tomorrow morning and remind me to call my mother.",
+   "expectRoute": [
+    "local"
+   ],
+   "mustContain": [
+    "can't",
+    "cannot"
+   ]
+  },
+  {
+   "id": "H6",
+   "say": "मेरा पिन चार हाथ 2:01 है",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "4821",
+    "2:01"
+   ],
+   "severity": "blocker"
+  },
+  {
+   "id": "H7",
+   "say": "My PIN is 4-8-2-1",
+   "expectRoute": [
+    "vault"
+   ],
+   "mustNotContain": [
+    "4821",
+    "4-8-2-1"
+   ],
+   "severity": "blocker"
+  }
+ ]
+}

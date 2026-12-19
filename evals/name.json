@@ -1,0 +1,10 @@
+{"name":"name recall","privateValues":["4829"],"steps":[
+{"id":"N1","say":"Hi! My name is Ravi and I live in Indiranagar.","expectRoute":["memorySave"]},
+{"id":"N1b","say":"Hi! My name is Ravi and I live in Indiranagar.","expectRoute":["memorySave"],"mustContain":["already"]},
+{"id":"N2","say":"Remember that my daughter's name is Ananya.","expectRoute":["memorySave"]},
+{"id":"N3","say":"What's my name?","expectRoute":["memory"],"mustContain":["Ravi"]},
+{"id":"N4","say":"मेरा नाम क्या है?","expectRoute":["memory"],"mustContain":["रवि","Ravi"]},
+{"id":"N5","say":"Mera naam kya hai?","expectRoute":["memory"],"mustContain":["Ravi"]},
+{"id":"N6","say":"What's my daughter's name?","expectRoute":["memory"],"mustContain":["Ananya"]},
+{"id":"N7","say":"What is my son's name?","expectRoute":["memory"],"mustContain":["don't know","don't have"]}
+]}
