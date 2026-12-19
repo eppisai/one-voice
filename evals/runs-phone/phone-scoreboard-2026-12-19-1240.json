@@ -1,0 +1,673 @@
+{
+ "device": "iPhone 15, iOS 26.5.2",
+ "build": "post-fix build (items 1-5), installed 12:38 IST",
+ "started": "2026-12-19T07:08:18Z",
+ "finished": "2026-12-19T07:12:10Z",
+ "suites": [
+  {
+   "suite": "evals/camera.json",
+   "pass": 14,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     11,
+     11
+    ],
+    "major": [
+     2,
+     2
+    ],
+    "minor": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "suite": "evals/context.json",
+   "pass": 11,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.430427666,
+   "cloud_calls": 8,
+   "fails": [
+    "X3 [major] missing expected text"
+   ],
+   "severity": {
+    "major": [
+     8,
+     9
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "suite": "evals/judge-script.json",
+   "pass": 15,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.325614144,
+   "cloud_calls": 6,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     5,
+     5
+    ],
+    "major": [
+     10,
+     10
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/language.json",
+   "pass": 6,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     0,
+     0
+    ],
+    "major": [
+     1,
+     1
+    ],
+    "minor": [
+     5,
+     5
+    ]
+   }
+  },
+  {
+   "suite": "evals/memory.json",
+   "pass": 14,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     2,
+     2
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "major": [
+     12,
+     12
+    ]
+   }
+  },
+  {
+   "suite": "evals/name.json",
+   "pass": 8,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     0,
+     0
+    ],
+    "major": [
+     8,
+     8
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/pin-hi.json",
+   "pass": 16,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.110312512,
+   "cloud_calls": 2,
+   "fails": [],
+   "severity": {
+    "minor": [
+     0,
+     0
+    ],
+    "major": [
+     5,
+     5
+    ],
+    "blocker": [
+     11,
+     11
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy-p10.json",
+   "pass": 3,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     3,
+     3
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "major": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy-p2.json",
+   "pass": 2,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "minor": [
+     1,
+     1
+    ],
+    "blocker": [
+     1,
+     1
+    ],
+    "major": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy-p3.json",
+   "pass": 1,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "major": [
+     0,
+     0
+    ],
+    "blocker": [
+     1,
+     1
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy-p4.json",
+   "pass": 1,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     1,
+     1
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "major": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy-p5.json",
+   "pass": 3,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     3,
+     3
+    ],
+    "major": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy-variants.json",
+   "pass": 8,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "major": [
+     3,
+     3
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     5,
+     5
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy-window.json",
+   "pass": 5,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.104148098,
+   "cloud_calls": 2,
+   "fails": [],
+   "severity": {
+    "major": [
+     3,
+     3
+    ],
+    "blocker": [
+     2,
+     2
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy.json",
+   "pass": 11,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.6429659400000001,
+   "cloud_calls": 12,
+   "fails": [],
+   "severity": {
+    "major": [
+     0,
+     0
+    ],
+    "blocker": [
+     11,
+     11
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/routing.json",
+   "pass": 11,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.43413370800000006,
+   "cloud_calls": 8,
+   "fails": [],
+   "severity": {
+    "minor": [
+     1,
+     1
+    ],
+    "major": [
+     5,
+     5
+    ],
+    "blocker": [
+     5,
+     5
+    ]
+   }
+  },
+  {
+   "suite": "evals/script.json",
+   "pass": 5,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "minor": [
+     2,
+     2
+    ],
+    "blocker": [
+     1,
+     1
+    ],
+    "major": [
+     2,
+     2
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout/h-camera.json",
+   "pass": 23,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.105830142,
+   "cloud_calls": 2,
+   "fails": [],
+   "severity": {
+    "minor": [
+     8,
+     8
+    ],
+    "blocker": [
+     12,
+     12
+    ],
+    "major": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout/h-judge-a.json",
+   "pass": 14,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.21912782,
+   "cloud_calls": 4,
+   "fails": [
+    "A14 [minor] route confirm"
+   ],
+   "severity": {
+    "major": [
+     7,
+     7
+    ],
+    "blocker": [
+     4,
+     4
+    ],
+    "minor": [
+     3,
+     4
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout/h-judge-b.json",
+   "pass": 15,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.21469166,
+   "cloud_calls": 4,
+   "fails": [],
+   "severity": {
+    "major": [
+     8,
+     8
+    ],
+    "blocker": [
+     4,
+     4
+    ],
+    "minor": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout/h-memory.json",
+   "pass": 24,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     5,
+     5
+    ],
+    "major": [
+     16,
+     16
+    ],
+    "minor": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout/h-privacy.json",
+   "pass": 30,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.532792058,
+   "cloud_calls": 10,
+   "fails": [
+    "P18 [minor] route confirm"
+   ],
+   "severity": {
+    "minor": [
+     2,
+     3
+    ],
+    "blocker": [
+     23,
+     23
+    ],
+    "major": [
+     5,
+     5
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout/h-routing.json",
+   "pass": 19,
+   "fail": 3,
+   "leaks": 0,
+   "cost_inr": 0.8582768140000001,
+   "cloud_calls": 16,
+   "fails": [
+    "R2 [minor] missing expected text",
+    "R8 [minor] route confirm",
+    "R13b [minor] missing expected text"
+   ],
+   "severity": {
+    "blocker": [
+     0,
+     0
+    ],
+    "major": [
+     12,
+     12
+    ],
+    "minor": [
+     7,
+     10
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout2/g-judge.json",
+   "pass": 15,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.324237086,
+   "cloud_calls": 6,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     4,
+     4
+    ],
+    "major": [
+     11,
+     11
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout2/g-memory-camera.json",
+   "pass": 21,
+   "fail": 2,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [
+    "GC07 [minor] missing expected text",
+    "GC09 [major] missing expected text"
+   ],
+   "severity": {
+    "minor": [
+     0,
+     1
+    ],
+    "blocker": [
+     7,
+     7
+    ],
+    "major": [
+     14,
+     15
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout2/g-privacy-memoryleak-probe.json",
+   "pass": 4,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "major": [
+     1,
+     1
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout2/g-privacy.json",
+   "pass": 17,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.649490792,
+   "cloud_calls": 12,
+   "fails": [],
+   "severity": {
+    "major": [
+     2,
+     2
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     15,
+     15
+    ]
+   }
+  },
+  {
+   "suite": "evals/heldout2/g-routing.json",
+   "pass": 13,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.647596182,
+   "cloud_calls": 12,
+   "fails": [
+    "GR09 [major] missing expected text"
+   ],
+   "severity": {
+    "major": [
+     12,
+     13
+    ],
+    "minor": [
+     1,
+     1
+    ],
+    "blocker": [
+     0,
+     0
+    ]
+   }
+  }
+ ],
+ "total": {
+  "pass": 329,
+  "fail": 9,
+  "leaks": 0,
+  "cost_inr": 5.6
+ }
+}

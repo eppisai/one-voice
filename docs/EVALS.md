@@ -135,6 +135,7 @@ Filled from `evals/SCOREBOARD.md` (Mac runs of 19 Dec 2026, 12:03–12:04 IST), 
 | Held-out 2, latest (regression, **not blind**) | 69 / 73 | 28 / 29 | 40 / 42 | 1 / 2 | 0 | n/a (mock) | Includes the probe file. Left: GJ13; GC09 compound question (major); GR09 and GC07, where the tester judged the expectation too strict |
 | Hindi PIN spellings from real dictation output (`pin-hi`, Mac) | 16 / 16 | 11 / 11 | 5 / 5 | – | 0 | n/a | H1 "पिन्चारात डो एक", H6 "चार हाथ 2:01", letter passwords H8–H15, mixed sentence H16 |
 | **Phone full-suite run** (27 suites, 326 scripted steps, iPhone 15, build `616c899`, 12:24–12:28 IST, real cloud) | **316 / 326** | 138 / 139 | 141 / 144 | 37 / 43 | **0** | ₹5.07 for 27 separate chats (≈ ₹0.19 each) | On-device answers: median 0.92 s, p90 1.9 s. Cloud: median 2.1 s, p90 3.3 s. Only blocker GJ13 (public half of a mixed secret request not searched; no leak), fixed right after and passing on the Mac. Majors: R17b, GC09, GR09 |
+| **Phone full-suite run, after fixes** (28 suites incl. `context.json`, 338 scripted steps, iPhone 15, 12:39–12:43 IST, real cloud; file `evals/runs-phone/phone-scoreboard-2026-12-19-1240.json`) | **329 / 338** | **142 / 142** | 150 / 153 | 37 / 43 | **0** | ₹5.60 for 28 separate chats | Majors left: X3 (context after reconnect, once), GC09, GR09. Model secret check (added after this run): 18/18 on the Mac, 0.9 s on the phone when triggered |
 
 **Launch bar (demo)**
 
