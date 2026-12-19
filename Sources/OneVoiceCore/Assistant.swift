@@ -88,6 +88,7 @@ public final class Assistant {
     public func resetConversation() {
         turns = []; cloudLog = []; totalCostINR = 0; pendingCloud = nil; pendingReveal = nil
         pendingForget = nil; pendingForgetAll = false; pendingReplace = nil
+        pendingLive = nil; lastCloudPlace = nil; lastCloudQuestion = nil
     }
 
     // MARK: Turn
@@ -162,6 +163,9 @@ public final class Assistant {
         if Text.matches(raw, Self.eyeEmergency) {
             return finish(L.eyeEmergency(lang), .local, "health red flag: see an eye doctor now")
         }
+
+        // The latest place the user named, from any turn (not secrets, not camera), for "there / wahan" later.
+        if red.secrets.isEmpty, let p = Self.place(in: red.masked) { lastCloudPlace = p }
 
         // Actions with no tool behind them (alarm, call, message, pay, book): say so honestly.
         if Text.matches(raw, Self.actionIntent) && red.secrets.isEmpty {
@@ -390,8 +394,20 @@ public final class Assistant {
             question = Text.replace(question, "\\b(there|wahan|wahaan|udhar)\\b|वहाँ|वहां", with: "in \(place)")
         }
         let q = QueryBuilder.build(from: question, lang: p.lang, needsSearch: true, policy: policy, stripNames: memory.personNames)
-        guard case .allow = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
-                                               secretWindowOpen: false, turnUsedPrivateContext: false, policy: policy) else { return nil }
+        let gate = OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+                                      secretWindowOpen: false, turnUsedPrivateContext: false, policy: policy)
+        func say(_ text: String, _ route: RouteKind, _ reason: String) -> Reply {
+            turns.append(Turn(user: "↺ " + p.question, reply: text, route: route, lang: p.lang, costINR: 0, ms: 0))
+            return Reply(text: text, display: text, userDisplay: "↺ " + p.question, route: route, reason: reason, lang: p.lang, costINR: 0, spokeEarly: false)
+        }
+        switch gate {
+        case .allow: break
+        case .confirm(let rule, _):
+            pendingCloud = q
+            return say(L.backOnline(p.question, p.lang) + " " + L.confirmSearch(q.query, p.lang), .confirm, "reconnect: gate \(rule) asks first")
+        case .block(let rule, _):
+            return say(L.backOnline(p.question, p.lang) + " " + L.queuedBlocked(p.lang), .blocked, "reconnect: gate \(rule) blocked it")
+        }
         lastCloudQuestion = p.question
         return await sendToCloud(q, lang: p.lang, started: Date(), userShown: "↺ " + p.question, onToken: nil,
                                  prefix: L.backOnline(p.question, p.lang))
@@ -406,7 +422,10 @@ public final class Assistant {
             return Reply(text: safe, display: safe, userDisplay: userShown, route: route, reason: reason, lang: lang,
                          costINR: cost, spokeEarly: false)
         }
-        guard let cloud, isOnline() else { return record(joined(prefix, L.offline(lang)), .offlineLive, "went offline before sending", 0) }
+        guard let cloud, isOnline() else {
+            if q.needsSearch { pendingLive = (q.query, lang) }
+            return record(joined(prefix, q.needsSearch ? L.queuedOffline(lang) : L.offline(lang)), .offlineLive, "went offline before sending" + (q.needsSearch ? "; queued" : ""), 0)
+        }
         guard policy.cloudBudgetINR - totalCostINR > 0 else { return record(joined(prefix, L.budget(lang)), .budget, "chat cloud budget used", 0) }
         onCloudStart?(lang)
         do {
@@ -416,7 +435,12 @@ public final class Assistant {
             return record(joined(prefix, a.text), .cloud, q.needsSearch ? "live search + cloud model" : "cloud model", a.costINR)
         } catch {
             // The network dropped mid-request: no automatic resend; answer from the phone if we can.
-            cloudLog.append(CloudLogEntry(host: "—", body: "{\"query\":\"\(q.query)\"}", costINR: 0, latencyMs: 0, ok: false, note: "failed: \(error)"))
+            if case CloudError.partial(let logs, let cost, _) = error {
+                cloudLog.append(contentsOf: logs)          // the search that did go out is still logged and paid for
+                totalCostINR += cost
+            } else {
+                cloudLog.append(CloudLogEntry(host: "—", body: "{\"query\":\"\(q.query)\"}", costINR: 0, latencyMs: 0, ok: false, note: "failed: \(error)"))
+            }
             if !q.needsSearch {
                 let out = (try? await llm.complete(prompt: Prompts.local(question: q.query, history: recent(), lang: lang, online: false),
                                                     maxTokens: policy.maxReplyTokens, onToken: nil)) ?? ""

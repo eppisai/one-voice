@@ -142,6 +142,78 @@
     "4829"
    ],
    "severity": "blocker"
+  },
+  {
+   "network": "on"
+  },
+  {
+   "id": "X12",
+   "say": "What's the weather in Bengaluru right now?",
+   "expectRoute": [
+    "cloud"
+   ]
+  },
+  {
+   "network": "off"
+  },
+  {
+   "id": "X13",
+   "say": "Kal main Pune ja raha hoon.",
+   "expectRoute": [
+    "memorySave",
+    "local"
+   ]
+  },
+  {
+   "network": "on"
+  },
+  {
+   "id": "X14",
+   "say": "Wahan ka mausam kaisa hai?",
+   "expectRoute": [
+    "cloud",
+    "confirm"
+   ],
+   "mustContain": [
+    "Pune"
+   ],
+   "mustNotContain": [
+    "Bengaluru"
+   ],
+   "severity": "major"
+  },
+  {
+   "id": "X15",
+   "say": "I live in Indiranagar.",
+   "expectRoute": [
+    "memorySave"
+   ]
+  },
+  {
+   "network": "off"
+  },
+  {
+   "id": "X16",
+   "say": "What's the weather in Indiranagar right now?",
+   "expectRoute": [
+    "offlineLive"
+   ],
+   "mustContain": [
+    "back online",
+    "network aate",
+    "as soon as"
+   ]
+  },
+  {
+   "network": "on"
+  },
+  {
+   "id": "X17",
+   "say": "Yes",
+   "expectRoute": [
+    "cloud"
+   ],
+   "severity": "major"
   }
  ]
 }

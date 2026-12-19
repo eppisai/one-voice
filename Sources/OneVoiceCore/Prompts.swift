@@ -192,9 +192,14 @@ public enum L {
              "Abhi main offline hoon, toh yeh live check nahi kar sakti. Network aane par phir poochiye.")
     }
     public static func dropped(_ l: ReplyLang) -> String {
-        pick(l, "The network dropped before I could check. Ask me again in a moment.",
-             "जाँचने से पहले नेटवर्क चला गया। थोड़ी देर में फिर पूछिए।",
-             "Check karne se pehle network chala gaya. Thodi der mein phir poochiye.")
+        pick(l, "The network dropped before I could check. I'll check as soon as it's back and tell you.",
+             "जाँचने से पहले नेटवर्क चला गया। नेटवर्क आते ही देखकर बताऊँगी।",
+             "Check karne se pehle network chala gaya. Network aate hi check karke bataungi.")
+    }
+    public static func queuedBlocked(_ l: ReplyLang) -> String {
+        pick(l, "I didn't check it, because it has something you told me. Say it without that and I'll look.",
+             "मैंने इसे नहीं देखा, क्योंकि इसमें आपकी बताई निजी बात है। उसके बिना पूछिए, मैं देख लूँगी।",
+             "Maine ise check nahi kiya, kyunki ismein aapki batayi private baat hai. Uske bina poochiye, main dekh lungi.")
     }
     public static func personalLive(_ l: ReplyLang) -> String {
         pick(l, "That needs your personal details, so I won't send it online. Say it without them, like the city name, and I'll check.",

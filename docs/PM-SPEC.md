@@ -233,6 +233,12 @@ Rules are checked top to bottom. The first match wins. No model takes part in ro
 
 Why 6 s and not the 4 s planned: a cloud turn is two calls in a row, a search and then the answer, and takes 2.2–3.7 s on the phone [M]. A 4 s limit left under a second of headroom on a slow network. The relay waits up to 6 s for each upstream call, so the app's relay client will need about 10 s (`relay/README.md`).
 
+**Switch behaviour as built (19 Dec, 13:00), verified by `evals/context.json` X1–X17:**
+- The latest place the user named in any turn (not secrets, not camera) is remembered on the phone, including in facts that get saved ("Kal main Pune ja raha hoon"), so "there / wahan" resolves to it (X14: Pune, not an earlier Bengaluru). New chat clears it.
+- A live question asked offline is queued. On reconnect it is answered aloud; if the gate says confirm, the assistant asks first ("I'll search online for: …. OK?", X16–X17); if the gate blocks, it says why instead of dropping it silently.
+- If the network drops just before sending, a live question is queued, not lost; if it drops mid-request, the reply says it will check when the network is back, and a search that already went out is still logged and counted in the ₹ meter.
+- One deadline of 6 s covers the whole cloud turn (search plus answer).
+
 ### 2.5 Privacy policy
 
 **Classes**
@@ -525,7 +531,7 @@ That is 48 rows, 24 of them blockers. If time runs out, cut L4, W5, M9, S6, M10,
 
 ### 3.4 Metrics and launch bar
 
-Results from `evals/SCOREBOARD.md` (28 suites, 345 steps, Mac runner with the same model file and core code, mock cloud, 19 Dec 12:37: 337 / 345, blockers 142 / 142, 0 leaks) and the iPhone 15 run in `docs/EVALS.md` §3.4. The case list in 3.2 below is the morning plan; the suites that ran are in `evals/` and are mapped to actions in 2.9.
+Results from `evals/SCOREBOARD.md` (29 suites, 370 steps, Mac runner with the same model file and core code, mock cloud, 19 Dec 12:57: 362 / 370, blockers 152 / 152, 0 leaks) and the iPhone 15 run in `docs/EVALS.md` §3.4. The case list in 3.2 below is the morning plan; the suites that ran are in `evals/` and are mapped to actions in 2.9.
 
 | Metric | Formula | Bar for the demo | Result |
 |---|---|---|---|

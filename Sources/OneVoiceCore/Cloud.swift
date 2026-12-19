@@ -29,7 +29,7 @@ public protocol CloudService: AnyObject {
     func answer(_ q: CloudQuery, timeout: Double) async throws -> CloudAnswer
 }
 
-public enum CloudError: Error { case timeout, http(Int, String), noKey, empty }
+public enum CloudError: Error { case timeout, http(Int, String), noKey, empty, partial([CloudLogEntry], Double, String) }
 
 /// The single exit: the only code in the app that opens a network connection.
 /// Serper for live search (our own code builds the query), Gemini Flash-Lite for the short answer.
@@ -93,14 +93,17 @@ public final class GeminiSerperCloud: CloudService {
             "generationConfig": ["maxOutputTokens": 160, "temperature": 0.3],
         ]
         let gData = try JSONSerialization.data(withJSONObject: gBody)
+        let remaining = max(2.0, timeout - Date().timeIntervalSince(start))   // one deadline for the whole turn
         var greq = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(policy.geminiModel):generateContent")!,
-                              timeoutInterval: timeout)
+                              timeoutInterval: remaining)
         greq.httpMethod = "POST"
         greq.setValue(geminiKey, forHTTPHeaderField: "x-goog-api-key")
         greq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         greq.httpBody = gData
         let t1 = Date()
-        let (gResp, gHttp) = try await session.data(for: greq)
+        let gResp: Data, gHttp: URLResponse
+        do { (gResp, gHttp) = try await session.data(for: greq) }
+        catch { if !logs.isEmpty { throw CloudError.partial(logs, cost, "\(error)") } else { throw error } }
         let gCode = (gHttp as? HTTPURLResponse)?.statusCode ?? -1
         var text = ""
         var gCost = 0.0
@@ -119,8 +122,9 @@ public final class GeminiSerperCloud: CloudService {
         logs.append(CloudLogEntry(host: "generativelanguage.googleapis.com", body: String(data: gData, encoding: .utf8) ?? "",
                                   costINR: gCost, latencyMs: Int(Date().timeIntervalSince(t1) * 1000), ok: gCode == 200,
                                   note: policy.geminiModel))
-        guard gCode == 200 else { throw CloudError.http(gCode, String(data: gResp, encoding: .utf8)?.prefix(200).description ?? "") }
-        guard !text.isEmpty else { throw CloudError.empty }
+        guard gCode == 200, !text.isEmpty else {
+            throw CloudError.partial(logs, cost, gCode == 200 ? "empty answer" : "http \(gCode)")
+        }
         text = text.replacingOccurrences(of: "*", with: "")
         return CloudAnswer(text: text, costINR: cost, latencyMs: Int(Date().timeIntervalSince(start) * 1000), log: logs)
     }

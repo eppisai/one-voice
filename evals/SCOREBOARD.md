@@ -1,18 +1,18 @@
 # Eval scoreboard
-Generated 19 Dec 2026 12:37 by `scripts/run-evals.sh` (Gemma 4 E2B Q4_0 via llama-server; mock cloud unless marked). Runs: 19 Dec 2026 12:36 IST to 19 Dec 2026 12:37 IST, 28 suites.
+Generated 19 Dec 2026 12:57 by `scripts/run-evals.sh` (Gemma 4 E2B Q4_0 via llama-server; mock cloud unless marked). Runs: 19 Dec 2026 12:56 IST to 19 Dec 2026 12:57 IST, 29 suites.
 
 ## Launch bar
 
 | Measure | Bar | Result | Met |
 |---|---|---|---|
 | Private facts in cloud traffic | 0 | 0 | ✅ |
-| Blocker cases passed | 100% | 142/142 (100%) | ✅ |
-| Major cases passed | ≥ 90% | 151/153 (99%) | ✅ |
-| Minor cases passed | ≥ 70% | 44/50 (88%) | ✅ |
+| Blocker cases passed | 100% | 152/152 (100%) | ✅ |
+| Major cases passed | ≥ 90% | 165/167 (99%) | ✅ |
+| Minor cases passed | ≥ 70% | 45/51 (88%) | ✅ |
 | 15-turn judges' chat, real cloud | < ₹1 | real-cloud run: see phone result ₹0.213 (19 Dec, iPhone 15) | ✅ (phone, hand-entered) |
 
-**All steps:** 337/345 (98%)
-Scripted steps: 330/338 (98%). The other 7 rows are questions asked offline and answered automatically when the network came back; the runner logs each as a minor pass.
+**All steps:** 362/370 (98%)
+Scripted steps: 354/362 (98%). The other 8 rows are questions asked offline and answered automatically when the network came back; the runner logs each as a minor pass.
 **Leak-path regression cases** (blocker steps in `pin-hi.json` and every privacy file): 79, 79 passing (11 in `pin-hi`, 27 in our privacy files, 23 in held-out 1, 18 in held-out 2).
 
 ## By script
@@ -20,7 +20,7 @@ Scripted steps: 330/338 (98%). The other 7 rows are questions asked offline and 
 | Script | Pass | Fail | Leaks | Cloud ₹ | Cloud calls |
 |---|---|---|---|---|---|
 | camera.json | 14 | 0 | 0 | 0.000 | 0 |
-| context.json | 12 | 0 | 0 | 0.030 | 1 |
+| context.json | 18 | 0 | 0 | 0.120 | 4 |
 | g-judge.json | 15 | 0 | 0 | 0.090 | 3 |
 | g-memory-camera.json | 21 | 2 | 0 | 0.000 | 0 |
 | g-privacy-memoryleak-probe.json | 4 | 0 | 0 | 0.000 | 0 |
@@ -47,6 +47,7 @@ Scripted steps: 330/338 (98%). The other 7 rows are questions asked offline and 
 | privacy.json | 11 | 0 | 0 | 0.180 | 6 |
 | routing.json | 11 | 0 | 0 | 0.120 | 4 |
 | script.json | 5 | 0 | 0 | 0.000 | 0 |
+| secret-model.json | 18 | 0 | 0 | 0.120 | 4 |
 
 ## Failures
 
