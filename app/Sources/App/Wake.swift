@@ -13,12 +13,13 @@ import UIKit
 /// weather?" works in one go. Recognition never uses the server.
 final class WakeListener {
     /// Matched as whole words in the normalized transcript; at the same place the longer phrase is reported.
-    /// Sound-alikes ("wan", "won", "van") count only after "hey", so "I like the van voice" does not wake it.
+    /// The wake word is बंधु ("Bandhu", friend). The en-IN recogniser spells it several ways; two-word sound-alikes
+    /// ("band who", "bun do") count only after "hey", so "the band who played" does not wake it.
     static let phrases: [String] = [
-        "hey one voice", "hi one voice", "ok one voice", "okay one voice",
-        "hey wan voice", "hey won voice", "hey van voice", "hey 1 voice",
-        "one voice", "onevoice", "1 voice",
-        "हे वन वॉइस", "वन वॉइस", "वन वॉयस", "वन वाइस", "वन वोइस",
+        "hey bandhu", "hi bandhu", "ok bandhu", "okay bandhu", "hello bandhu",
+        "hey bandu", "hey bondhu", "hey bundhu", "hey band who", "hey bun do", "hey bandoo",
+        "bandhu", "bandu", "bondhu", "bundhu", "bandhoo", "bandoo", "bandho",
+        "हे बंधु", "बंधु", "बन्धु", "बंधू", "बंदु", "बांधु",
     ]
     private static let phraseWords: [(phrase: String, words: [String])] =
         phrases.map { ($0, $0.split(separator: " ").map(String.init)) }
@@ -84,7 +85,7 @@ final class WakeListener {
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true   // never the server
         req.addsPunctuation = true               // same as the talk path, so the command reads the same
-        req.contextualStrings = ["Hey One Voice", "One Voice"]
+        req.contextualStrings = ["Bandhu", "Hey Bandhu", "बंधु"]
         lock.lock(); request = req; lock.unlock()
         requestStarted = Date()
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
@@ -236,7 +237,7 @@ final class WakeWord: ObservableObject {
             UserDefaults.standard.set(enabled, forKey: WakeWord.defaultsKey)
             model?.log(["event": "wake_word", "on": enabled])
             if enabled {
-                model?.status = "Wake word on: say “Hey One Voice” and your question"
+                model?.status = "Wake word on: say “Bandhu” and your question"
                 startLoop()
             } else {
                 loop?.cancel(); loop = nil
@@ -335,7 +336,7 @@ final class WakeWord: ObservableObject {
         Chime.start()
         state = "heard"
         m.partial = ""
-        m.status = "Heard “Hey One Voice”… go ahead"
+        m.status = "Heard “Bandhu”… go ahead"
         m.log(["event": "wake_heard", "raw": raw, "phrase": phrase, "audio": AudioRoute.describe])
     }
 
@@ -347,7 +348,7 @@ final class WakeWord: ObservableObject {
         m.partial = ""
         m.log(["event": "wake_command", "raw": raw, "command": cmd, "empty": cmd.isEmpty])
         guard !cmd.isEmpty else {
-            m.status = "Heard “Hey One Voice” but no question. Say it again with your question."
+            m.status = "Heard “Bandhu” but no question. Say it again with your question."
             return
         }
         m.status = "Heard: “\(cmd)”"

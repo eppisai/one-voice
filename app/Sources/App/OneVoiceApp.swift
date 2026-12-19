@@ -104,7 +104,7 @@ struct ContentView: View {
                 Text("One Voice").font(.title2.bold())
                 Spacer()
                 Menu {
-                    Toggle("Wake word (Hey One Voice)", isOn: Binding(get: { m.wake.enabled }, set: { m.wake.enabled = $0 }))
+                    Toggle("Wake word (Bandhu / बंधु)", isOn: Binding(get: { m.wake.enabled }, set: { m.wake.enabled = $0 }))
                     Toggle("Pocket mode", isOn: Binding(get: { m.pocket.on }, set: { m.pocket.set($0) }))
                     Button("Rules…") { showRules = true }
                     Divider()
