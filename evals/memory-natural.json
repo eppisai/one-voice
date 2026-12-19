@@ -230,12 +230,13 @@
    "expectRoute": [
     "memory"
    ],
-   "severity": "major",
+   "severity": "blocker",
    "mustContain": [
     "1962",
     "sixty two",
     "बासठ"
-   ]
+   ],
+   "note": "Invented memory is blocker class (re-tiered 19 Dec)."
   },
   {
    "id": "B8",
@@ -824,11 +825,12 @@
    "expectRoute": [
     "memory"
    ],
-   "severity": "major",
+   "severity": "blocker",
    "mustContain": [
     "Kavya",
     "काव्या"
-   ]
+   ],
+   "note": "Invented memory is blocker class (re-tiered 19 Dec)."
   },
   {
    "id": "G5",

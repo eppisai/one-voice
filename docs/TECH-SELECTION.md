@@ -31,14 +31,16 @@ How each choice maps to the brief and the judging gates: [`docs/REQUIREMENTS.md`
 | LFM2.5 350M · Qwen3.5 0.8B · LFM2.5 1.2B · Llama 3.2 1B | 0.23–0.81 GB | 9–18/32 [M] | 0/2 [M] | 36–105 tok/s [E] | Too weak; no Hindi |
 | LFM3 1.7B · Qwen3.5 2B | 1.10–1.28 GB | 17/32 [M] | 0–1/2 [M] | 26–33 tok/s [E] | Too weak |
 | **Gemma 4 E2B** | 3.35 GB | **26/32**; phone **27/32** [M] | **2/2** [M] | **26 tok/s; 1.07 s per test** [M] | **Chosen** |
-| Qwen3.5 4B | 2.74 GB | 28/32 [M] | 2/2 [M] | 13 tok/s [E] | Half E2B's speed |
-| Gemma 4 E4B | 5.15 GB | 30/32; phone 30/32 [M] | 2/2 [M] | 11.4 tok/s; 4.57 s per test [M] | 4× slower, 1.8 GB bigger |
+| Qwen3.5 4B | 2.74 GB | 28/32 [M] | 2/2 [M] | 13 tok/s [E] | Half E2B's speed; about 1.3 GB more memory, and it thinks by default [S] |
+| Gemma 4 E4B | 5.15 GB | 30/32; phone 30/32 [M] | 2/2 [M] | 11.4 tok/s; 4.57 s per test [M] | 4× slower, 1.8 GB bigger. Google's own iPhone 17 Pro numbers agree: 25 vs 56 tok/s, 0.9 vs 0.3 s to first token [S] |
+| Apple Foundation Models | Built into iOS | — | No Hindi [S] | Needs A17 Pro or newer; unavailable on the iPhone 15 (`deviceNotEligible`) [M, S] | Ruled out |
 
-Sources: the groundwork benchmark on the Mac (not in the repo); [`docs/evidence/gemma-iphone15-benchmark-2026-12-09.json`](evidence/gemma-iphone15-benchmark-2026-12-09.json) (phone, GW 9 Dec). On the phone, E2B gave the same answer as on the Mac on 30 of 32 tests [M], so quality is measured on the Mac and speed on the phone.
+Sources: the groundwork benchmark on the Mac (not in the repo); [`docs/evidence/gemma-iphone15-benchmark-2026-12-09.json`](evidence/gemma-iphone15-benchmark-2026-12-09.json) (phone, GW 9 Dec). On the phone, E2B gave the same answer as on the Mac on 30 of 32 tests [M], so quality is measured on the Mac and speed on the phone. Sourced rows: `build-notes/voice-research/one-model-choice-2026-12-19.md`, citing the [Gemma 4 E2B card](https://huggingface.co/google/gemma-4-E2B-it), [LiteRT-LM Gemma 4 numbers](https://developers.google.com/edge/litert-lm/models/gemma-4), [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), [FunctionGemma](https://blog.google/technology/developers/functiongemma/) and [Apple Foundation Models availability](https://developer.apple.com/documentation/foundationmodels/detecting-available-apple-foundation-models).
 
-- **Why E2B:** the best quality that is fast on the phone, and the only small model with 2/2 Hindi and 7/7 sensitive-data labels [M]. Apple's own model is unavailable on the iPhone 15 (`deviceNotEligible`) [M, iPhone 15, 19 Dec].
+- **Why E2B:** the best quality that is fast on the phone, and the only small model with 2/2 Hindi and 7/7 sensitive-data labels [M].
 - **Runtime:** on screen, Metal gives 26–27.5 tok/s and a 0.10 s first token [M]. iOS refuses the GPU 0.9 s after the app leaves the screen. On the CPU: 10–14 tok/s and a 0.31–0.34 s first token, but iOS kills an app using more than 48 s of CPU per 60 s; under a governor it ran 244 s with no kill [M, iPhone 15, 19 Dec]. The app runs on screen; the locked mode is measured, not built.
 - **Memory settings:** batch 256 halves the scratch buffer (552 → 276 MiB); the 4,096-token context costs only 36 MiB [M, Mac, GW 18 Dec].
+- **Roadmap:** FunctionGemma 270M (288 MB) as a fast first-pass decider, only after fine-tuning on 200+ Hindi and Hinglish decision examples, and only if it beats E2B on our probes. No published router work tests Hinglish [S].
 - **Trade-offs:** a 3.1 GiB download; small-fact slips ("a leap year has thirty-sixteen days" [M]); arithmetic goes to code (`Calculator.answer`).
 
 ## 2. Speech to text
@@ -153,7 +155,7 @@ Routing is rules, first match wins, with thresholds in [`app/Resources/policy.js
 
 Sources: the 40-question key, answers and grades, the `b40d704` memory run, and the `18570f4` runs of all suites (`speech-bench/compare/18570f4-compare.json`, with the routing suite in `build-notes/llmfirst-compare/`) are on the build Mac, not in the repo (Gemini cost of the 40 questions: ₹0.34). The natural-speech suite is now committed as [`evals/memory-natural.json`](../evals/memory-natural.json), with [`evals/realworld.json`](../evals/realworld.json). Never-said traps, the vault and the offline queue held in every run.
 
-**Rules vs one model (`llmFirst`), measured on `fedb52d`** (the same suites, cloud mocked; "content" counts a right answer as right even when its route label differs):
+**Rules vs one model (`llmFirst`), measured on `fedb52d` and unchanged on `8c333ba`** (the same suites, cloud mocked; "content" counts a right answer as right even when its route label differs):
 
 | Measure | Rules (`llmFirst` off) | One model (`llmFirst` on) |
 |---|---|---|
@@ -207,4 +209,4 @@ Sources: the 40-question key, answers and grades, the `b40d704` memory run, and 
 | 6 | `Text.words` keeps the danda, so "हाँ।" isn't read as yes and "forget" silently fails | Exclude U+0964–0965 |
 | 7 | Hinglish read from English letters is hard to understand (36%) | Decided (D4): Hinglish replies written in Devanagari, numbers in English (§3) |
 | 8 | Some evidence is still outside the repo (benchmark, price notes, speech, voice, poster and probe outputs) | Copy redacted results into `docs/evidence/`; never the voice clips or overheard-speech logs |
-| 9 | Three phone runs of the judges' script scored 15/15, 13/15 and 14/15; every miss was a cloud turn that hit the 6 s deadline on the venue network and took the "network dropped" path [M, phone runs reported by engineering; logs not in the repo] | Deadline raised to 9 s; re-run the judges' script on the phone |
+| 9 | Three phone runs of the judges' script scored 15/15, 13/15 and 14/15; every miss was a cloud turn that hit the 6 s deadline on the venue network and took the "network dropped" path [M, phone runs reported by engineering; logs not in the repo] | Deadline raised to 9 s in `8c333ba`; phone re-run pending |

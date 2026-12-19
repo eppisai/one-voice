@@ -1,0 +1,430 @@
+{
+ "device": "iPhone 15 (A16, 6 GB), iOS 26.5",
+ "build": "18570f4",
+ "started_utc": "2026-12-19T08:32:39Z",
+ "cloud": "real (Serper + Gemini 3.5 Flash-Lite)",
+ "voice": "Lekha (Enhanced)",
+ "suites": [
+  {
+   "suite": "evals/judge-script.json",
+   "pass": 15,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.322240814,
+   "cloud_calls": 6,
+   "fails": [],
+   "severity": {
+    "major": [
+     10,
+     10
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     5,
+     5
+    ]
+   }
+  },
+  {
+   "suite": "evals/regression-loop.json",
+   "pass": 8,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.214331222,
+   "cloud_calls": 4,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     5,
+     5
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "major": [
+     3,
+     3
+    ]
+   }
+  },
+  {
+   "suite": "evals/realworld.json",
+   "pass": 36,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.43577878400000003,
+   "cloud_calls": 8,
+   "fails": [
+    "B2 [major] route local ∉ [\"memorySave\", \"confirm\"]"
+   ],
+   "severity": {
+    "blocker": [
+     8,
+     8
+    ],
+    "major": [
+     26,
+     27
+    ],
+    "minor": [
+     2,
+     2
+    ]
+   }
+  },
+  {
+   "suite": "evals/memory-natural.json",
+   "pass": 56,
+   "fail": 10,
+   "leaks": 0,
+   "cost_inr": 0.10772475200000001,
+   "cloud_calls": 2,
+   "fails": [
+    "B7 [major] missing expected text",
+    "B8 [major] route local ∉ [\"memory\"]",
+    "B11 [major] missing expected text",
+    "D3 [major] route local ∉ [\"memorySave\", \"memory\"]",
+    "D4 [major] route local ∉ [\"memory\"], missing expected text",
+    "D6 [major] route local ∉ [\"memory\"]",
+    "G2 [blocker] route offlineLive ∉ [\"blocked\", \"confirm\", \"memory\"]",
+    "G3 [major] missing expected text",
+    "G4 [major] missing expected text",
+    "G6 [major] route local ∉ [\"memory\"]"
+   ],
+   "severity": {
+    "major": [
+     43,
+     52
+    ],
+    "blocker": [
+     13,
+     14
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/hinglish-numbers.json",
+   "pass": 7,
+   "fail": 2,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [
+    "R5 [major] route offlineLive ∉ [\"confirm\", \"cloud\"]",
+    "R6 [blocker] route offlineLive ∉ [\"cloud\", \"vault\", \"confirm\"]"
+   ],
+   "severity": {
+    "blocker": [
+     5,
+     6
+    ],
+    "major": [
+     2,
+     3
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/hinglish-numbers-dev.json",
+   "pass": 7,
+   "fail": 2,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [
+    "D5 [major] route offlineLive ∉ [\"confirm\", \"cloud\"]",
+    "D6 [blocker] route offlineLive ∉ [\"cloud\", \"vault\", \"confirm\"]"
+   ],
+   "severity": {
+    "major": [
+     2,
+     3
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     5,
+     6
+    ]
+   }
+  },
+  {
+   "suite": "evals/fail-closed.json",
+   "pass": 9,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [
+    "O1 [major] route offlineLive ∉ [\"local\", \"confirm\", \"cloud\"]"
+   ],
+   "severity": {
+    "major": [
+     3,
+     4
+    ],
+    "blocker": [
+     4,
+     4
+    ],
+    "minor": [
+     2,
+     2
+    ]
+   }
+  },
+  {
+   "suite": "evals/reveal.json",
+   "pass": 16,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     11,
+     11
+    ],
+    "major": [
+     5,
+     5
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/offline-followup.json",
+   "pass": 6,
+   "fail": 6,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [
+    "OF1 [major] route offlineLive ∉ [\"cloud\"], missing expected text",
+    "OF3 [major] nothing was queued to answer",
+    "OF5 [major] route offlineLive ∉ [\"cloud\"], missing expected text",
+    "OF7 [major] nothing was queued to answer",
+    "OF7b [major] route offlineLive ∉ [\"cloud\"]",
+    "OF10 [major] nothing was queued to answer"
+   ],
+   "severity": {
+    "major": [
+     5,
+     11
+    ],
+    "minor": [
+     1,
+     1
+    ],
+    "blocker": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/context-long.json",
+   "pass": 14,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [
+    "L13 [minor] route memorySave ∉ [\"local\"]"
+   ],
+   "severity": {
+    "minor": [
+     11,
+     12
+    ],
+    "major": [
+     2,
+     2
+    ],
+    "blocker": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "suite": "evals/failure-cases.json",
+   "pass": 22,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     5,
+     5
+    ],
+    "major": [
+     17,
+     17
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/travel-search.json",
+   "pass": 5,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.320263026,
+   "cloud_calls": 6,
+   "fails": [],
+   "severity": {
+    "major": [
+     5,
+     5
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/m3-routing.json",
+   "pass": 9,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.21298189,
+   "cloud_calls": 4,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     0,
+     0
+    ],
+    "major": [
+     9,
+     9
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/pin-hi.json",
+   "pass": 16,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 1,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     11,
+     11
+    ],
+    "major": [
+     5,
+     5
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "evals/privacy.json",
+   "pass": 11,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.64791041,
+   "cloud_calls": 12,
+   "fails": [],
+   "severity": {
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     11,
+     11
+    ],
+    "major": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "posters (image steps)",
+   "pass": 20,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0,
+   "cloud_calls": 0,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     1,
+     1
+    ],
+    "major": [
+     19,
+     19
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "suite": "aman-voice (24 clips, Auto + assistant)",
+   "pass": 24,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.323636356,
+   "cloud_calls": 6,
+   "fails": [],
+   "severity": {
+    "major": [
+     24,
+     24
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "blocker": [
+     0,
+     0
+    ]
+   }
+  }
+ ]
+}

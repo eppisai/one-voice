@@ -1,0 +1,80 @@
+{
+ "device": "iPhone 15 (A16, 6 GB), iOS 26.5",
+ "build": "8c333ba",
+ "started_utc": "2026-12-19T08:54:57Z",
+ "cloud": "real (Serper + Gemini 3.5 Flash-Lite)",
+ "voice": "Lekha (Enhanced)",
+ "suites": [
+  {
+   "suite": "acceptance-context-consent (28)",
+   "pass": 28,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.4299193560000001,
+   "cloud_calls": 8,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     10,
+     10
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "major": [
+     18,
+     18
+    ]
+   }
+  },
+  {
+   "suite": "phone smoke (10)",
+   "pass": 9,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.32135358199999997,
+   "cloud_calls": 6,
+   "fails": [
+    "S1 [major] route cloud ∉ [\"local\"]"
+   ],
+   "severity": {
+    "blocker": [
+     8,
+     8
+    ],
+    "minor": [
+     0,
+     0
+    ],
+    "major": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "suite": "judges' script",
+   "pass": 15,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.319754716,
+   "cloud_calls": 6,
+   "fails": [],
+   "severity": {
+    "blocker": [
+     5,
+     5
+    ],
+    "major": [
+     10,
+     10
+    ],
+    "minor": [
+     0,
+     0
+    ]
+   }
+  }
+ ]
+}
