@@ -97,6 +97,8 @@ public final class Assistant {
     private var pendingNeedsSearch = true
     /// First turn included in the model's history; only moves forward, so the cached prefix stays valid.
     private var historyStart = 0
+    /// Saved facts as read at the start of this chat (llmFirst system block).
+    var llmFirstFacts: [String]?
 
     // MARK: Session-private words (F1b)
     /// Names and capitalised words the user said about themselves this chat, saved or not: privacy must not depend
@@ -246,7 +248,7 @@ public final class Assistant {
         turns = []; cloudLog = []; totalCostINR = 0; pendingCloud = nil; pendingReveal = nil
         pendingForget = nil; pendingForgetAll = false; pendingReplace = nil
         pendingLive = nil; lastCloudPlace = nil; lastCloudQuestion = nil
-        historyStart = 0; pendingNeedsSearch = true; sessionPrivate = []; forgottenTerms = []
+        historyStart = 0; pendingNeedsSearch = true; sessionPrivate = []; forgottenTerms = []; llmFirstFacts = nil
     }
 
     // MARK: Turn
@@ -318,6 +320,7 @@ public final class Assistant {
                     forgottenTerms.formUnion(Text.words(t).filter { $0.count >= 5 && !Self.commonCaps.contains($0.lowercased()) })
                 }
                 memory.forget(ids)
+                llmFirstFacts = nil
                 return finish(L.forgotten(lang), .memory, "forgot \(ids.count) fact(s) after confirmation")
             }
             if Text.isNo(raw) { return finish(L.okay(lang), .memory, "kept the facts") }
@@ -461,6 +464,12 @@ public final class Assistant {
         }
 
         // Saving a personal fact (never secrets, never questions).
+        // One model (policy llmFirst): after the privacy layer and forget, Gemma holds the conversation.
+        if policy.llmFirst {
+            return await llmFirstTurn(remainder, raw: raw, red: red, lang: lang, prefix: prefix, started: started,
+                                      userShown: userShown, onToken: onToken) { finish($0, $1, $2, cost: $3, early: $4) }
+        }
+
         // A fact is short. A 56-word message to the assistant ("I asked you to…") is conversation, never a saved fact.
         if (MemoryStore.shouldSave(remainder) || namedPersonFact(remainder)) && red.keywordLabel == nil,
            Text.words(remainder).count <= 30, !Text.matches(remainder, "\\b(i asked you|can you|could you|do you understand|you should|you need to|you have to|are you|did you)\\b") {
@@ -477,15 +486,23 @@ public final class Assistant {
             return finish(joined(prefix, ack), .memorySave, replaced == nil ? "saved a personal fact" : "corrected a saved fact")
         }
 
-        // General recaps should not depend on which facts fit into the recent prompt.
-        if MemoryStore.isOverview(remainder) {
-            let facts = memory.overview(limit: min(3, policy.memoryTopK))
+        func readBack(_ facts: [String], reason: String) -> Reply {
             guard !facts.isEmpty else {
-                return finish(joined(prefix, L.dontKnow(lang)), .memory, "no saved facts")
+                return finish(joined(prefix, L.dontKnow(lang)), .memory, "no matching saved fact")
             }
             let intro = L.pick(lang, "You told me", "आपने बताया था", "Aapne bataya tha")
             let recap = facts.map { L.trimEnd($0) }.joined(separator: ". ")
-            return finish(joined(prefix, intro + ", “" + recap + ".”"), .memory, "recap from active facts")
+            return finish(joined(prefix, intro + ", “" + recap + ".”"), .memory, reason)
+        }
+
+        // General recaps should not depend on which facts fit into the recent prompt.
+        if MemoryStore.isOverview(remainder) {
+            return readBack(memory.overview(limit: min(3, policy.memoryTopK)), reason: "recap from active facts")
+        }
+
+        // A known person's relationship is private even if the router missed a short name.
+        if Text.matches(remainder, MemoryStore.question), let identity = memory.identityFacts(for: remainder) {
+            return readBack(identity, reason: "explicit identity in saved facts")
         }
 
         // Arithmetic and unit conversions: exact, instant, no model.
@@ -932,4 +949,111 @@ public final class Assistant {
     }
 
     private func joined(_ a: String, _ b: String) -> String { a.isEmpty ? b : (b.isEmpty ? a : a + " " + b) }
+
+    // MARK: One model (llmFirst)
+
+    /// The product's one-model prompt (tested on the phone's model: 19/21 natural-speech turns, judges' model turns 11/11).
+    static let llmFirstSys = """
+        You are One Voice, a warm, brief voice assistant on the user's phone. Reply in one or two short spoken sentences, in the user's language (English, Hindi in Devanagari, or Hinglish).
+        Rules:
+        1. Memory: what the user told you earlier in THIS conversation and the saved facts are your only knowledge about the user and their people. Use them, even if the user said them casually.
+        2. If the user asks about themselves or their people and the answer is not in the conversation or saved facts, reply exactly: "I don't know. You haven't told me that." (in Hindi: "मुझे नहीं पता, आपने यह मुझे नहीं बताया।"; in Hinglish: "Mujhe nahi pata, aapne yeh mujhe nahi bataya."). Never guess names, numbers or dates about the user.
+        3. If answering needs live information that changes daily (weather, news, scores, prices, train or flight status, what is open now), reply with exactly [SEARCH] and nothing else.
+        4. Answer general knowledge, how-to, advice and explanations yourself.
+        5. When the user tells you something, acknowledge it in a few words.
+        6. Masked values like •••• are private; never repeat or guess them.
+        """
+
+    func llmFirstPrompt(_ text: String, lang: ReplyLang) -> String {
+        // Saved facts are read once per chat, so the system block (and the cached prefix) stays the same all chat;
+        // facts said in this chat are in the conversation itself.
+        if llmFirstFacts == nil { llmFirstFacts = memory.active.map(\.text) }
+        var sys = Self.llmFirstSys
+        if let f = llmFirstFacts, !f.isEmpty { sys += "\nSaved facts from earlier chats:\n" + f.map { "- \($0)" }.joined(separator: "\n") }
+        let history = recent().map { Prompts.turn("user", $0.0) + Prompts.turn("model", $0.1) }.joined()
+        return Prompts.turn("system", sys) + history + Prompts.turn("user", text + "\n(\(Prompts.langRule(lang)))") + "<|turn>model\n"
+    }
+
+    func llmFirstTurn(_ text: String, raw: String, red: SecretRedactor.Result, lang: ReplyLang, prefix: String, started: Date,
+                      userShown: String, onToken: ((String) -> Void)?,
+                      finish: (String, RouteKind, String, Double, Bool) -> Reply) async -> Reply {
+        var saved = false
+        // Facts are still saved for later chats (silently: Gemma acknowledges in its own words).
+        if (MemoryStore.shouldSave(text) || namedPersonFact(text)) && red.keywordLabel == nil,
+           Text.words(text).count <= 30, !Text.matches(text, "\\b(i asked you|can you|could you|do you understand|you should|you need to|are you|did you)\\b") {
+            let fact = MemoryStore.stripDiscourse(text)
+            if !memory.isRepeat(fact) { _ = memory.add(fact, lang: lang) }
+            saved = true
+        }
+        if let calc = Calculator.answer(text, lang: lang) { return finish(joined(prefix, calc), .local, "calculator on the phone", 0, false) }
+
+        let asks = text.contains("?") || Text.matches(text, MemoryStore.question) || Text.matches(text, Self.storedAttribute)
+        let personal = Router.isPersonal(text) || Router.mentionsKnownName(text, knownNames: privateNames)
+            || Text.matches(text, "\\b(uski|uska|uske|unki|unka|her|his|she|he)\\b|उसकी|उसका")
+        // Stream only once we know the reply isn't [SEARCH] (never speak the tag).
+        var head = "", decided = false, streamed = false
+        let stream: ((String) -> Void)? = (prefix.isEmpty ? onToken : nil).map { cb in { tok in
+            if decided { cb(tok); return }
+            head += tok
+            let h = head.trimmingCharacters(in: .whitespacesAndNewlines)
+            if h.count >= 8 || (!h.isEmpty && !h.hasPrefix("[")) {
+                decided = true
+                if !h.hasPrefix("[") { streamed = true; cb(head) }
+            }
+        } }
+        let out = (try? await llm.complete(prompt: llmFirstPrompt(text, lang: lang), maxTokens: policy.maxReplyTokens, onToken: stream)) ?? ""
+        let reply = Prompts.clean(out)
+        onEvent?(["event": "llm_first", "search": reply.contains("[SEARCH]"), "personal": personal])
+
+        if reply.contains("[SEARCH]"), asks, Text.matches(text, Self.storedAttribute), !Text.matches(text, Self.adviceCue) {
+            // "What time is my flight?" with nothing saved: the honest answer, not a search with "my" in it.
+            return finish(joined(prefix, L.dontKnow(lang)), .memory, "one model: about the user, not saved", 0, false)
+        }
+        if reply.contains("[SEARCH]") {
+            // Live information. The query is the user's own words (or a rewrite of a short follow-up), never the history.
+            let online = isOnline()
+            var question = text
+            if let prev = lastCloudQuestion, Text.words(text).count <= 9,
+               Text.matches(text, "\\b(and|what about|how about|aur|phir|toh|kal|tomorrow|yesterday|woh|wo|uska|uski|it|that|there|wahan)\\b") {
+                question = await standalone(text, previous: prev)
+            }
+            if Text.matches(question, "\\b(there|wahan|wahaan|vahan|udhar)\\b|वहाँ|वहां"), Self.place(in: question) == nil, let place = lastCloudPlace {
+                question = Text.replace(question, "\\b(there|wahan|wahaan|vahan|udhar)\\b|वहाँ|वहां", with: "in \(place)")
+            }
+            if let p = Self.place(in: question) { lastCloudPlace = p }
+            lastCloudQuestion = question
+            guard online, cloud != nil else {
+                queue(question, lang, secret: OutboundGate.secretContext(red, raw))
+                return finish(joined(prefix, L.queuedOffline(lang)), .offlineLive, "one model: live, offline → queued", 0, false)
+            }
+            let possessiveNames = Self.caseSensitive(question, "\\b[A-Z][a-zA-Z]{2,}(?=(?:\\s+(?:ke|ka|ki)\\b|['’]s\\b))").filter { !Self.isPublicWord($0) }
+            let q = QueryBuilder.build(from: question, lang: lang, needsSearch: true, policy: policy, stripNames: privateNames + possessiveNames)
+            if !possessiveNames.isEmpty, Self.place(in: q.query) == nil, q.query.range(of: "[0-9]", options: .regularExpression) == nil {
+                return finish(joined(prefix, L.personalLive(lang)), .blocked, "one model: live question about a person, nothing public left", 0, false)
+            }
+            switch OutboundGate.check(q, vaultValues: vault.allValues + Array(redactor.knownSecrets), memoryValues: memory.salientValues,
+                                      secretWindowOpen: OutboundGate.secretContext(red, raw), turnUsedPrivateContext: false, policy: policy) {
+            case .allow:
+                return await sendToCloud(q, lang: lang, started: started, userShown: userShown, onToken: onToken, prefix: prefix)
+            case .confirm(let rule, _, let match):
+                pendingCloud = q
+                return finish(joined(prefix, L.confirmSearch(q.query, lang, rule: rule, match: match)), .confirm, "one model: live, gate \(rule) asks first", 0, false)
+            case .block(let rule, let why):
+                return finish(joined(prefix, L.blockedSearch(lang)), .blocked, "one model: live, gate \(rule): \(why)", 0, false)
+            }
+        }
+        // Grounding guard: about the user or their people, a name or number must come from what they said or saved.
+        var final = reply.isEmpty ? L.sayAgain(lang) : reply
+        if personal, asks, !streamed {
+            let known = (turns.map { $0.user + " " + $0.reply } + memory.active.map(\.text) + [text]).joined(separator: " ").lowercased()
+            let knownDigits = NumberNormalizer.normalize(known, secretContext: false)
+            let nums = NumberNormalizer.digitRuns(NumberNormalizer.normalize(final, secretContext: false))
+            let names = Self.caseSensitive(final, "(?<![.!?।]\\s)(?<!^)(?<=\\s)[A-Z][a-z]{2,}\\b").filter { !Self.isPublicWord($0) && !["You", "Your", "She", "Her", "His", "They", "Aap", "Aapki", "Aapka", "Aapke", "Unka", "Unki", "Mujhe", "Noted", "Theek", "Accha", "Acha", "Haan", "Okay"].contains($0) }
+            if nums.contains(where: { !knownDigits.contains($0) }) || names.contains(where: { !known.contains($0.lowercased()) }) {
+                final = L.dontKnow(lang)
+            }
+        }
+        let route: RouteKind = saved ? .memorySave : (personal ? .memory : .local)
+        return finish(joined(prefix, final), route, "one model" + (saved ? ": saved for later chats" : personal ? ": about the user" : ""), 0, streamed)
+    }
 }

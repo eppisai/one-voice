@@ -80,6 +80,24 @@ final class PrivacyAndReconnectTests: XCTestCase {
         XCTAssertTrue(sample.cloudLog.isEmpty)
     }
 
+    func testPersonalIdentityRequiresTheCorrectRelationship() async {
+        let sample = assistant(tokens: ["Unsupported guess"])
+        sample.memory.add("My daughter's name is Maya.", lang: .en)
+        sample.memory.add("My mother's name is Anita.", lang: .en)
+        sample.memory.add("My wife's name is Tara.", lang: .en)
+        sample.memory.add("Maya is nine years old.", lang: .en)
+        let introduction = await sample.handle("Who is Maya?")
+        XCTAssertTrue(introduction.text.contains("daughter"))
+        let unknown = await sample.handle("माया की मम्मी का नाम क्या है?")
+        XCTAssertEqual(unknown.route, .memory)
+        XCTAssertEqual(unknown.text, L.dontKnow(.hi))
+        sample.memory.add("माया की मम्मी का नाम रीना है।", lang: .hi)
+        let known = await sample.handle("माया की मम्मी का नाम क्या है?")
+        XCTAssertTrue(known.text.contains("रीना"))
+        XCTAssertFalse(known.text.contains("Anita"))
+        XCTAssertTrue(sample.cloudLog.isEmpty)
+    }
+
     func testReconnectRequiresAnAnswerAndChecksRouteAndContent() {
         let e = ReplyExpectation(routes: ["cloud"], required: ["Mumbai", "Bombay"], forbidden: ["secret"])
         var reply = Reply(text: "Weather in Mumbai", display: "", userDisplay: "", route: .cloud,

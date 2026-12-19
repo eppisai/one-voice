@@ -273,6 +273,35 @@ public final class MemoryStore {
         return chosen.map { $0.text }
     }
 
+    /// nil leaves the question to regular recall. An empty result means the
+    /// requested family link is unknown and must not be inferred from other people.
+    func identityFacts(for question: String) -> [String]? {
+        let words = Text.words(question)
+        let isIdentity = Text.matches(question, #"\b(who|whose|name|naam|kaun)\b|कौन|नाम"#)
+        guard isIdentity else { return nil }
+        if let link = Self.possessives(question).first(where: { Self.relations.contains($0.thing) }) {
+            // "Maya's mother" and "my mother" have different owners. Require the
+            // relationship itself in the same fact, even if both names are saved.
+            let explicit = active.last { fact in
+                Self.possessives(fact.text).contains { $0.owner == link.owner && $0.thing == link.thing }
+            }
+            if let explicit { return [explicit.text] }
+            let names = personNames
+            let knownOwner = names.contains(link.owner) || Self.relations.contains(link.owner)
+                || (Text.hasDevanagari(link.owner) && (names.contains(Assistant.latinize(link.owner))
+                    || Assistant.devanagariMentions(link.owner, names: names)))
+            return knownOwner ? [] : nil
+        }
+        guard words.count == 3, words[0] == "who", words[1] == "is",
+              personNames.contains(words[2]) else { return nil }
+        // "Who is Maya?" asks for the introduction, not a later age or birthday.
+        let name = NSRegularExpression.escapedPattern(for: words[2])
+        if let intro = active.last(where: {
+            Text.matches($0.text, "(?:name is|named|called|naam(?: hai)?|नाम(?: है)?)\\s+" + name + "\\b")
+        }) { return [intro.text] }
+        return nil
+    }
+
     /// What a recap question is about ("What did I tell you about my daughter / Ananya?"): subject concepts and
     /// known names. Empty for a plain recap ("What do you know about me?") or a question that is not a recap.
     func recapSubject(_ query: String) -> Set<String> {

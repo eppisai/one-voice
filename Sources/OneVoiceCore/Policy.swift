@@ -12,6 +12,7 @@ public struct Policy: Codable, Sendable {
     public var complexMinWords = 14           // long "explain / compare / why" questions may use the cloud
     public var cloudForComplex = true
     public var selfCheckRoute = false       // off: regressed the Mac suites (19 Dec); the on-phone answer starts with [answer]/[escalate]; escalate → cloud model or queue
+    public var llmFirst = false               // one model: Gemma holds the conversation; rules only for privacy, camera and sums
     public var autoEscalate = false           // D1: off. The phone offers "Want me to check online?" and sends the exact line only on yes
     public var cloudTimeoutS = 6.0
     // Cost

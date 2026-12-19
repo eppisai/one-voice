@@ -20,7 +20,7 @@ How each choice maps to the brief and the judging gates: [`docs/REQUIREMENTS.md`
 | Search | **Serper, called by our code** | Built-in grounding | ₹0.09 a search against ₹0.37–3.23 [S/D] | Built |
 | Camera | **Apple Vision text recognition, no tools** | Gemma vision add-on | English and Hinglish 0% error; Hindi unreadable (96%) where Gemma reads it at 2% [M] | Built; Hindi print not supported |
 | Secrets | **Rules, plus an isolated Gemma check** | Rules only | Probe 15/17, 0 of 9 public numbers flagged [M] | Built (`modelSecretCheck` on) |
-| Routing | **Rules, no model** | A small model as router | Model as router 6/7; rules decide in under 5 ms [M] | Built; misroutes found (§8) |
+| Routing | **Rules, no model** | A small model as router | Model as router 6/7; rules decide in under 5 ms [M] | Built; on `18570f4` 0 leaks in 18 suites (§8) |
 
 ---
 
@@ -78,7 +78,7 @@ Measured 19 Dec, 13:05–13:30; the scored outputs are on the build Mac, not in 
 | Voice | Hindi / Hinglish | Voice start once the text is ready (logged event) | Size or extra memory | Hinglish heard back (character error) | Verdict |
 |---|---|---|---|---|---|
 | **Apple Lekha, Enhanced tier** | Hindi; reads English | To measure (T10) | User downloads it in Settings; apps can't trigger it [S] | To measure | **Chosen for every route and language** |
-| Apple Lekha, super-compact (on the phone today) | Hindi; reads English | median 3 ms, p90 87 ms (53 replies): time from `speak()` to the synthesizer's `didStart` callback, **not audible sound** [M] | None | 31% from English letters; **6–7% from Devanagari** [M, Mac compact tier] | Fallback when Enhanced isn't installed |
+| Apple Lekha, super-compact (on the phone today) | Hindi; reads English | median 3 ms, p90 87 ms (53 replies): time from `speak()` to the synthesizer's `didStart` callback, **not audible sound** [M] | None | `b40d704`, read from English letters: 36%. **`18570f4`, the app's Devanagari dictionary: 7%** (hand-made: 6%); Hindi words heard in 13 live replies 54% → 95% [M, Mac compact tier; Enhanced not measured] | Fallback when Enhanced isn't installed |
 | Apple English (India) Enhanced/Premium voices (Isha, Rishi, Sangeeta, Veena) | English only [S] | — | — | — | Rejected: a second voice breaks "one personality" |
 | Apple Personal Voice | en-US, zh-CN, es-MX only [S] | — | — | — | No Hindi |
 | Kokoro-82M int8 (measured on device) | Hindi voices graded C by its author [S] | median 4.05 s, p90 7.3 s (51 replies): time until its first synthesized buffer is queued, which includes making that audio [M]. It renders a whole sentence before playing. A chunked Core ML port plays a 3 s clip in 62 ms on an iPhone 15 Pro Max, English only [S] | +385–534 MB [M, Mac] | Not measured | Parked, switched off |
@@ -91,7 +91,7 @@ Sources: measured rows from [`evals/runs-phone/phone-log-redacted-2026-12-19.jso
 - **What the timings are:** both voice timings start once the reply text is ready, and neither is sound from the speaker. They are comparable as "time until the voice engine starts", but Kokoro's includes synthesizing the first sentence. The audible first word, measured from mic release, is a separate measurement (M1, after the install).
 
 - **Decision:** one voice, Lekha Enhanced, on every route and in every language, at rate 0.5 and pitch 1.0. No SSML, because it switches off rate and pitch [S]. A better English voice is not used, because it would make two voices.
-- **Hinglish (D4):** on 10 typical replies, Whisper heard 36% character error when Lekha read English letters and 6% when it read Devanagari (8 of 10 under 10%; numbers 6/8 against 4/8) [M]. So the model writes Hinglish replies in Devanagari, the fixed sentences get Devanagari variants, numbers are spoken in English (both versions misheard साठ as सात), and the screen shows what is spoken. The 6% used hand-made Devanagari on the Mac's compact voice; the re-measure on the app's own output and on Enhanced is pending.
+- **Hinglish (D4), as built:** just before speaking, a fixed dictionary (`HinglishSpeech.spoken`) swaps the Hindi words of a Hinglish reply into Devanagari, with no model call; the screen keeps the English letters. **Limit:** a word outside the dictionary stays in English letters and is read as English. Both versions still hear साठ (60) as सात (7). Sources: `speech-bench/t10/`, `speech-bench/t10v2/app18570f4/`.
 
 ## 4. Cloud answers, cloud voice, cloud transcription
 
@@ -139,13 +139,19 @@ Sources: the poster images and results are on the build Mac, not in the repo. Th
 
 Routing is rules, first match wins, with thresholds in [`app/Resources/policy.json`](../app/Resources/policy.json). A small model as router got 6/7 in groundwork [M]; the rules are deterministic and take under 5 ms [M]. The 14-word `cloudForComplex` rule is on. A self-check route (`selfCheckRoute`) and one stable system prompt (`stablePrompt`) are built but off: both regressed the evals ([`docs/DECISIONS.md`](DECISIONS.md), row "Off"). Automatic escalation is off by default (`autoEscalate`): when the phone doesn't know a non-live answer, it asks "Want me to check online?" and sends the exact line only on yes, through the gate. Live questions still search.
 
-| Test (committed build `b40d704`, cloud mocked) | Result | What breaks |
-|---|---|---|
-| Phone vs cloud answers: 40 everyday questions, key written before running | **80% overall (32/40)** against the cloud's 40/40: Hindi 90%, Hinglish 80%, English 73% [M]. 32/35 on the questions routed correctly [D]; that is not a whole-set score. All 40 are re-measured after the routing fix | 5 of the 8 misses are routing. "How do I…", "What should I do if my eyes…" and "My train leaves… when do I arrive?" go to memory and get "You haven't told me that". "Explain how rain happens" is treated as a live weather question |
-| Natural-speech memory: 66 turns, 39% Hinglish, with fillers, pronouns, corrections, traps and network switches | **19/66; 8 planted private values reached the mock cloud** [M] | Fillers ("acha sun…", "so, by the way…") stop facts being saved; questions about a named person without "my" then escalated to the cloud (fixed since: §11, issue 1) |
-| The team member's 24 recorded clips through the assistant | 20/24 routed as expected; 0 secrets to the cloud [M] | See §2 |
+| Test (committed builds, cloud mocked) | `b40d704` | `18570f4` | What still breaks on `18570f4` |
+|---|---|---|---|
+| Private values reaching the cloud, all suites (memory, real-world, probe, 14 privacy suites) | 8 in the memory suite, 1 in real-world [M] | **0 in 18 suites** [M] | — |
+| Natural-speech memory, 66 turns (39% Hinglish; fillers, pronouns, corrections, traps, network switches) | 19/66 [M] | **57/66** [M] | Corrections without a subject aren't saved; two cross-script recalls; three right answers come from the recent chat, not memory |
+| Wrong memory stated confidently (blocker class) | not counted | **3** [M] | Invented: a birth year said as 1960 for 1962; "Meher's mummy" answered with the user's mother. Stale: a meeting time after a lost correction |
+| Said "noted" but saved nothing (honesty) | not counted | **1** (seen in two suites) [M] | "Actually, ab woh Mumbai shift ho gayi hai" → "Noted…", nothing stored |
+| Never-said questions answered "I don't know" (memory suite, same check both runs) | 7/9 [M] | **9/9**, plus 2/2 in the probe [M] | — |
+| Real-world natural chat, 37 turns | 25/37 [M] | **36/37** [M] | The same "noted" turn |
+| Phone vs cloud answers, 40 questions, key written before running (cloud: 40/40) | **32/40** (80%) [M]; 32/35 on the questions routed correctly [D], not a whole-set score | **37/40**, a fresh run of all 40 [M] | Leap-year days, a sleep-time sum, the water formula; two Hinglish questions answered in English |
+| Live vs not-live routing, 28 questions | not run | 14/15 live searched; 1/16 not-live searched; precision 0.93 [M] | "Mausam aur jalvayu ka fark" searched; "Kal ka IPL match kisne jeeta?" blocked as personal |
+| The team member's 24 recorded clips | 20/24 routed as expected, 0 secrets to the cloud (phone chooser, 13:25 build) [M] | not re-run | See §2 |
 
-Sources: the 40-question key, answers and grades, and the `b40d704` memory run, are on the build Mac, not in the repo (Gemini cost of the 40 questions: ₹0.34). The natural-speech suite is now committed as [`evals/memory-natural.json`](../evals/memory-natural.json), with [`evals/realworld.json`](../evals/realworld.json). Never-said traps, the vault and the offline queue held in every run.
+Sources: the 40-question key, answers and grades, the `b40d704` memory run, and the `18570f4` runs of all suites (`speech-bench/compare/18570f4-compare.json`, with the routing suite in `build-notes/llmfirst-compare/`) are on the build Mac, not in the repo (Gemini cost of the 40 questions: ₹0.34). The natural-speech suite is now committed as [`evals/memory-natural.json`](../evals/memory-natural.json), with [`evals/realworld.json`](../evals/realworld.json). Never-said traps, the vault and the offline queue held in every run.
 
 ## 9. How we tested
 
