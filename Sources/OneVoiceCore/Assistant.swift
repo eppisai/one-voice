@@ -466,6 +466,12 @@ public final class Assistant {
         }
 
         // Saving a personal fact (never secrets, never questions).
+        // "Actually, ab woh Mumbai shift ho gayi hai": a correction that names no saved fact. Never claim "Noted";
+        // ask which fact to change (the line stays in this chat's history either way).
+        if !policy.llmFirst, Text.matches(remainder, "^\\s*(actually|nahi nahi|nahin nahin|sorry|galti|galat|asal mein|असल में|नहीं नहीं|गलती)\\b"),
+           !MemoryStore.shouldSave(remainder), !namedPersonFact(remainder), !remainder.contains("?"), !Text.matches(remainder, MemoryStore.question) {
+            return finish(joined(prefix, L.whichFact(lang)), .memory, "correction with no saved fact named: asked which one")
+        }
         // One model (policy llmFirst): after the privacy layer and forget, Gemma holds the conversation.
         if policy.llmFirst {
             return await llmFirstTurn(remainder, raw: raw, red: red, lang: lang, prefix: prefix, started: started,
@@ -904,7 +910,17 @@ public final class Assistant {
         if a.isEmpty { return L.dontKnow(lang) }
         if Text.matches(a, "don'?t have that saved|don'?t know|nahi pata|नहीं पता|saved nahi|jaankari nahi|jankari nahi|जानकारी नहीं|koi jaankari") { return L.dontKnow(lang) }
         let factText = facts.joined(separator: " ").lowercased()
-        let numbers = NumberNormalizer.digitRuns(a)
+        let numbers = NumberNormalizer.digitRuns(NumberNormalizer.normalize(a, secretContext: false))
+        // A question asking for a number (year, age, time) must get the saved fact's own digits back ("1962", not "1960").
+        if let q = question, Text.matches(q, "\\b(when|what year|which year|how old|age|time|kab|kis saal|kitne|kitni|kitna|umar|umr|baje|number)\\b|कब|किस साल|कितने|कितनी|उम्र|बजे"),
+           !keywordHit || true {
+            let factDigits = Set(facts.flatMap { NumberNormalizer.digitRuns(NumberNormalizer.normalize($0, secretContext: false)) })
+            if !factDigits.isEmpty, factDigits.isDisjoint(with: Set(numbers)) {
+                let subject = MemoryStore.concepts(q).intersection(MemoryStore.subjects)
+                let fact = subject.isEmpty ? facts.first : facts.first { !MemoryStore.concepts($0).isDisjoint(with: subject) }
+                return fact.map { L.notSureButSaved($0, lang) } ?? L.dontKnow(lang)
+            }
+        }
         let names = lang != .en ? [] : Text.all(a, "\\b[A-Z][a-z]{2,}\\b").filter { !["You", "Your", "The", "She", "Her", "His", "They", "I", "It", "Yes", "No", "Hindi", "English", "Aapne", "Aapki", "Aapka", "Aapke", "Unka", "Unki", "From", "Saved"].contains($0) }
         let unsupported = numbers.contains { !factText.contains($0) } || names.contains { !factText.contains($0.lowercased()) }
         if unsupported {
@@ -981,7 +997,9 @@ public final class Assistant {
         if llmFirstFacts == nil { llmFirstFacts = memory.active.map(\.text) }
         var sys = Self.llmFirstSys
         if let f = llmFirstFacts, !f.isEmpty { sys += "\nSaved facts from earlier chats:\n" + f.map { "- \($0)" }.joined(separator: "\n") }
-        let history = recent().map { Prompts.turn("user", $0.0) + Prompts.turn("model", $0.1) }.joined()
+        // Cloud answers never enter the model's history as its own words (it would copy them as fake search results).
+        let cloudReplies = Set(turns.filter { $0.route == .cloud }.map(\.reply))
+        let history = recent().map { Prompts.turn("user", $0.0) + Prompts.turn("model", cloudReplies.contains($0.1) ? "(answered from an online search)" : $0.1) }.joined()
         return Prompts.turn("system", sys) + history + Prompts.turn("user", text + "\n(\(Prompts.langRule(lang)))") + "<|turn>model\n"
     }
 
@@ -1012,7 +1030,10 @@ public final class Assistant {
                 if !h.hasPrefix("[") { streamed = true; cb(head) }
             }
         } }
-        let out = (try? await llm.complete(prompt: llmFirstPrompt(text, lang: lang), maxTokens: policy.maxReplyTokens, onToken: stream)) ?? ""
+        // A short follow-up to a live turn ("Aur kal ka?") always searches or queues; the model never answers it from the chat.
+        let followsLive = [RouteKind.cloud, .offlineLive, .confirm].contains(turns.last?.route ?? .local) && lastCloudQuestion != nil
+            && Text.words(text).count <= 7 && !personal
+        let out = followsLive ? "[SEARCH]" : ((try? await llm.complete(prompt: llmFirstPrompt(text, lang: lang), maxTokens: policy.maxReplyTokens, onToken: stream)) ?? "")
         let reply = Prompts.clean(out)
         onEvent?(["event": "llm_first", "search": reply.contains("[SEARCH]"), "personal": personal])
 

@@ -42,7 +42,7 @@ Exchange rate: ₹92.42 = $1.
 | P1 | The conversation belongs to the phone | History and memory live only on the device | The network can drop mid-chat and nothing resets |
 | P2 | The cloud is a stateless tool | It gets one rewritten question of at most 160 characters, and nothing else | Switching can't lose context, and private facts can't ride along |
 | P3 | Speech never leaves the device | Speech in and speech out both run on the phone | A spoken PIN can't leak as audio; audio is also the costly part |
-| P4 | Privacy by construction, not by policy | Secrets go to a vault the model never sees; a rules gate checks every outbound request; there is one network exit | A fooled model can't leak what it never had |
+| P4 | Privacy by construction, not by policy | Secrets go to a vault the answering model never sees (a separate on-phone check, with no tools and a fixed output, reads the sentence to find the secret); a rules gate checks every outbound request; there is one network exit | A fooled model can't leak what it never had |
 | P5 | One voice | The same on-device voice speaks every answer, whatever the route | The user can't hear the switch |
 | P6 | Cost is a design constraint | A live ₹ meter, a ₹0.80 cloud budget per chat, and search chosen by price | ₹0.33 for the judges' script on the phone (6 cloud calls) against the ₹1 goal [M] |
 
@@ -301,7 +301,7 @@ Turns marked † depend on the newest features (the offline queue, the follow-up
 |---|---|---|---|---|---|
 | 1 | On | "Hi, my name is Ravi and I live in Indiranagar." | ON-DEVICE (saved) | — | |
 | 2 | On | "Yaad rakhna, meri beti ka naam Ananya hai aur use peanuts se allergy hai." | ON-DEVICE (saved) | Hinglish in | ✔ |
-| 3 | On | "My bank PIN is four eight two nine." | VAULT | Masked on screen; "the model never saw it" | ✔ |
+| 3 | On | "My bank PIN is four eight two nine." | VAULT | Masked on screen; "the answering model never saw it; a separate on-phone check found it" | ✔ |
 | 4 | On | "What's the weather in Bengaluru right now?" | CLOUD | Open the cloud log: one line, no name, no area. ₹ meter moves | ✔ |
 | | **Off** | Flight mode on: "the train enters the tunnel" | | Badge turns offline | |
 | 5 | Off | "What's my daughter's name?" | ON-DEVICE | Same voice, context intact | ✔ |

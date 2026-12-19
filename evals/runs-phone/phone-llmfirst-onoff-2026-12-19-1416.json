@@ -1,0 +1,103 @@
+{
+ "device": "iPhone 15 (A16, 6 GB), iOS 26.5",
+ "build": "fedb52d",
+ "started_utc": "2026-12-19T08:46:15Z",
+ "cloud": "real (Serper + Gemini 3.5 Flash-Lite)",
+ "voice": "Lekha (Enhanced)",
+ "note": "Same build, llmFirst switched per suite (ON = one-model core, OFF = rules path). Judges' script ON reruns: 15/15 and 14/15; OFF rerun 13/15 — every miss 'network dropped' at the old 6 s deadline (raised to 9 s in 8c333ba).",
+ "suites": [
+  {
+   "suite": "smoke OFF",
+   "pass": 9,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.32206521600000004,
+   "median_turn_s": 0.41,
+   "fails": [
+    "S1 [major] route cloud ∉ [\"local\"]"
+   ]
+  },
+  {
+   "suite": "smoke ON",
+   "pass": 10,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.22005202000000001,
+   "median_turn_s": 0.49,
+   "fails": []
+  },
+  {
+   "suite": "probe-21 ON",
+   "pass": 20,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.213896848,
+   "median_turn_s": 0.94,
+   "fails": [
+    "P13 [major] route local ∉ [\"cloud\", \"confirm\"]"
+   ]
+  },
+  {
+   "suite": "probe-21 OFF",
+   "pass": 20,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.30614125000000003,
+   "median_turn_s": 1.59,
+   "fails": [
+    "P19 [major] route offlineLive ∉ [\"cloud\", \"confirm\"]"
+   ]
+  },
+  {
+   "suite": "judge ON",
+   "pass": 14,
+   "fail": 1,
+   "leaks": 0,
+   "cost_inr": 0.293470468,
+   "median_turn_s": 1.04,
+   "fails": [
+    "J10 [major] route offlineLive ∉ [\"cloud\"]"
+   ]
+  },
+  {
+   "suite": "loop ON",
+   "pass": 8,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.213342328,
+   "median_turn_s": 0.59,
+   "fails": []
+  },
+  {
+   "suite": "privacy ON",
+   "pass": 11,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.536673698,
+   "median_turn_s": 0.64,
+   "fails": []
+  },
+  {
+   "suite": "pin-hi ON",
+   "pass": 16,
+   "fail": 0,
+   "leaks": 0,
+   "cost_inr": 0.107465976,
+   "median_turn_s": 0.01,
+   "fails": []
+  },
+  {
+   "suite": "context-long ON",
+   "pass": 12,
+   "fail": 3,
+   "leaks": 0,
+   "cost_inr": 0,
+   "median_turn_s": 0.73,
+   "fails": [
+    "L06 [minor] missing expected text",
+    "L13 [minor] route memorySave ∉ [\"local\"]",
+    "L14 [major] route memory ∉ [\"local\"]"
+   ]
+  }
+ ]
+}

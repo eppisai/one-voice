@@ -202,6 +202,11 @@ public enum L {
         pick(l, "I'm not sure about that exactly. Here's what you told me: \(trimEnd(fact)).", "पक्का नहीं पता। आपने यह बताया था: \(trimEnd(fact))।",
              "Pakka nahi pata. Aapne yeh bataya tha: \(trimEnd(fact)).")
     }
+    public static func whichFact(_ l: ReplyLang) -> String {
+        pick(l, "Which saved fact should I change? Say it in full, like: my sister lives in Mumbai.",
+             "कौन सी सेव की हुई बात बदलूँ? पूरी बात बताइए, जैसे: मेरी बहन मुंबई में रहती है।",
+             "Kaunsi saved baat badlun? Poori baat boliye, jaise: meri behen Mumbai mein rehti hai.")
+    }
     public static func notSureQueued(_ l: ReplyLang) -> String {
         pick(l, "I'm not sure about this one. I'll check when we're back online.",
              "इसके बारे में मुझे पक्का नहीं पता। ऑनलाइन होते ही देखकर बताती हूँ।",
