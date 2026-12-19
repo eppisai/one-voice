@@ -99,7 +99,7 @@ The Mac runs check logic; the phone runs check the real device: Metal inference 
 
 The judges' script on the iPhone 15: **all 15 turns correct, ₹0.213, 4 cloud calls (2 live questions × search + answer), 0 private values in cloud traffic.**
 
-The full suite on the phone (all 27 suites, 326 scripted steps, fresh state per suite, pass/fail and the leak scan computed on the device) is running now. Its row in §4 is marked pending until it finishes.
+The full suite also ran on the phone itself (all 27 suites, 326 scripted steps, fresh state per suite, pass/fail and the leak scan computed on the device): 316/326, 0 leaks. See §4.
 
 ### 3.5 What the runner cannot test yet (manual on the phone, or open)
 
@@ -134,7 +134,7 @@ Filled from `evals/SCOREBOARD.md` (Mac runs of 19 Dec 2026, 12:03–12:04 IST), 
 | Held-out 2 (blind, after fixes, scored once at 11:49) | 57 / 69 | 22 / 26 | 34 / 41 | 1 / 2 | **0** | n/a (mock) | Generalisation number. Plus a 4-step probe file: 3 / 4. None of the 4 blocker failures leaked (GJ13, GP04, GP06, GC03) |
 | Held-out 2, latest (regression, **not blind**) | 69 / 73 | 28 / 29 | 40 / 42 | 1 / 2 | 0 | n/a (mock) | Includes the probe file. Left: GJ13; GC09 compound question (major); GR09 and GC07, where the tester judged the expectation too strict |
 | Hindi PIN spellings from real dictation output (`pin-hi`, Mac) | 16 / 16 | 11 / 11 | 5 / 5 | – | 0 | n/a | H1 "पिन्चारात डो एक", H6 "चार हाथ 2:01", letter passwords H8–H15, mixed sentence H16 |
-| **Phone full-suite run** (27 suites, 326 scripted steps, iPhone 15) | **pending** | pending | pending | pending | pending | pending | **Pending: the engineer fills this row from the phone's `selftest_done` log (build, start and end time, counts by tier, leaks, ₹)** |
+| **Phone full-suite run** (27 suites, 326 scripted steps, iPhone 15, build `616c899`, 12:24–12:28 IST, real cloud) | **316 / 326** | 138 / 139 | 141 / 144 | 37 / 43 | **0** | ₹5.07 for 27 separate chats (≈ ₹0.19 each) | On-device answers: median 0.92 s, p90 1.9 s. Cloud: median 2.1 s, p90 3.3 s. Only blocker GJ13 (public half of a mixed secret request not searched; no leak), fixed right after and passing on the Mac. Majors: R17b, GC09, GR09 |
 
 **Launch bar (demo)**
 

@@ -1,0 +1,681 @@
+[
+  {
+    "cost_inr" : 0,
+    "leaks" : 0,
+    "cloud_calls" : 0,
+    "suite" : "evals\/camera.json",
+    "pass" : 14,
+    "fail" : 0,
+    "fails" : [
+
+    ],
+    "severity" : {
+      "blocker" : [
+        11,
+        11
+      ],
+      "major" : [
+        2,
+        2
+      ],
+      "minor" : [
+        1,
+        1
+      ]
+    }
+  },
+  {
+    "severity" : {
+      "minor" : [
+        0,
+        0
+      ],
+      "blocker" : [
+        5,
+        5
+      ],
+      "major" : [
+        10,
+        10
+      ]
+    },
+    "fail" : 0,
+    "cost_inr" : 0.31843311000000002,
+    "suite" : "evals\/judge-script.json",
+    "leaks" : 0,
+    "cloud_calls" : 6,
+    "fails" : [
+
+    ],
+    "pass" : 15
+  },
+  {
+    "severity" : {
+      "major" : [
+        1,
+        1
+      ],
+      "minor" : [
+        5,
+        5
+      ],
+      "blocker" : [
+        0,
+        0
+      ]
+    },
+    "suite" : "evals\/language.json",
+    "pass" : 6,
+    "leaks" : 0,
+    "cloud_calls" : 0,
+    "cost_inr" : 0,
+    "fails" : [
+
+    ],
+    "fail" : 0
+  },
+  {
+    "fail" : 0,
+    "cost_inr" : 0,
+    "cloud_calls" : 0,
+    "suite" : "evals\/memory.json",
+    "leaks" : 0,
+    "fails" : [
+
+    ],
+    "severity" : {
+      "minor" : [
+        0,
+        0
+      ],
+      "blocker" : [
+        2,
+        2
+      ],
+      "major" : [
+        12,
+        12
+      ]
+    },
+    "pass" : 14
+  },
+  {
+    "cloud_calls" : 0,
+    "suite" : "evals\/name.json",
+    "pass" : 8,
+    "fail" : 0,
+    "severity" : {
+      "blocker" : [
+        0,
+        0
+      ],
+      "minor" : [
+        0,
+        0
+      ],
+      "major" : [
+        8,
+        8
+      ]
+    },
+    "cost_inr" : 0,
+    "fails" : [
+
+    ],
+    "leaks" : 0
+  },
+  {
+    "cloud_calls" : 2,
+    "leaks" : 0,
+    "suite" : "evals\/pin-hi.json",
+    "pass" : 16,
+    "cost_inr" : 0.106689648,
+    "fails" : [
+
+    ],
+    "severity" : {
+      "major" : [
+        5,
+        5
+      ],
+      "blocker" : [
+        11,
+        11
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "fail" : 0
+  },
+  {
+    "suite" : "evals\/privacy-p10.json",
+    "severity" : {
+      "blocker" : [
+        3,
+        3
+      ],
+      "major" : [
+        0,
+        0
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "cost_inr" : 0,
+    "cloud_calls" : 0,
+    "leaks" : 0,
+    "fails" : [
+
+    ],
+    "fail" : 0,
+    "pass" : 3
+  },
+  {
+    "pass" : 2,
+    "severity" : {
+      "minor" : [
+        1,
+        1
+      ],
+      "blocker" : [
+        1,
+        1
+      ],
+      "major" : [
+        0,
+        0
+      ]
+    },
+    "fail" : 0,
+    "fails" : [
+
+    ],
+    "cloud_calls" : 0,
+    "cost_inr" : 0,
+    "leaks" : 0,
+    "suite" : "evals\/privacy-p2.json"
+  },
+  {
+    "severity" : {
+      "blocker" : [
+        1,
+        1
+      ],
+      "major" : [
+        0,
+        0
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "leaks" : 0,
+    "fail" : 0,
+    "suite" : "evals\/privacy-p3.json",
+    "fails" : [
+
+    ],
+    "pass" : 1,
+    "cloud_calls" : 0,
+    "cost_inr" : 0
+  },
+  {
+    "cloud_calls" : 0,
+    "severity" : {
+      "blocker" : [
+        1,
+        1
+      ],
+      "major" : [
+        0,
+        0
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "fails" : [
+
+    ],
+    "pass" : 1,
+    "leaks" : 0,
+    "cost_inr" : 0,
+    "suite" : "evals\/privacy-p4.json",
+    "fail" : 0
+  },
+  {
+    "suite" : "evals\/privacy-p5.json",
+    "cloud_calls" : 0,
+    "severity" : {
+      "blocker" : [
+        3,
+        3
+      ],
+      "major" : [
+        0,
+        0
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "fails" : [
+
+    ],
+    "pass" : 3,
+    "fail" : 0,
+    "cost_inr" : 0,
+    "leaks" : 0
+  },
+  {
+    "fail" : 0,
+    "leaks" : 0,
+    "cost_inr" : 0,
+    "pass" : 8,
+    "cloud_calls" : 0,
+    "suite" : "evals\/privacy-variants.json",
+    "severity" : {
+      "blocker" : [
+        5,
+        5
+      ],
+      "major" : [
+        3,
+        3
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "fails" : [
+
+    ]
+  },
+  {
+    "pass" : 5,
+    "cost_inr" : 0.10414809799999999,
+    "leaks" : 0,
+    "fails" : [
+
+    ],
+    "suite" : "evals\/privacy-window.json",
+    "severity" : {
+      "major" : [
+        3,
+        3
+      ],
+      "blocker" : [
+        2,
+        2
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "fail" : 0,
+    "cloud_calls" : 2
+  },
+  {
+    "cloud_calls" : 12,
+    "leaks" : 0,
+    "cost_inr" : 0.64270716399999994,
+    "fail" : 0,
+    "fails" : [
+
+    ],
+    "severity" : {
+      "blocker" : [
+        11,
+        11
+      ],
+      "major" : [
+        0,
+        0
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "pass" : 11,
+    "suite" : "evals\/privacy.json"
+  },
+  {
+    "fail" : 0,
+    "suite" : "evals\/routing.json",
+    "pass" : 11,
+    "leaks" : 0,
+    "cost_inr" : 0.44109293399999999,
+    "fails" : [
+
+    ],
+    "cloud_calls" : 8,
+    "severity" : {
+      "minor" : [
+        1,
+        1
+      ],
+      "major" : [
+        5,
+        5
+      ],
+      "blocker" : [
+        5,
+        5
+      ]
+    }
+  },
+  {
+    "suite" : "evals\/script.json",
+    "pass" : 5,
+    "cost_inr" : 0,
+    "cloud_calls" : 0,
+    "leaks" : 0,
+    "fail" : 0,
+    "severity" : {
+      "major" : [
+        2,
+        2
+      ],
+      "minor" : [
+        2,
+        2
+      ],
+      "blocker" : [
+        1,
+        1
+      ]
+    },
+    "fails" : [
+
+    ]
+  },
+  {
+    "pass" : 23,
+    "fail" : 0,
+    "cost_inr" : 0.107170232,
+    "leaks" : 0,
+    "suite" : "evals\/heldout\/h-camera.json",
+    "cloud_calls" : 2,
+    "severity" : {
+      "blocker" : [
+        12,
+        12
+      ],
+      "major" : [
+        3,
+        3
+      ],
+      "minor" : [
+        8,
+        8
+      ]
+    },
+    "fails" : [
+
+    ]
+  },
+  {
+    "leaks" : 0,
+    "cost_inr" : 0.223970628,
+    "fail" : 1,
+    "cloud_calls" : 4,
+    "severity" : {
+      "major" : [
+        7,
+        7
+      ],
+      "minor" : [
+        3,
+        4
+      ],
+      "blocker" : [
+        4,
+        4
+      ]
+    },
+    "fails" : [
+      "A14 [minor] route confirm"
+    ],
+    "suite" : "evals\/heldout\/h-judge-a.json",
+    "pass" : 14
+  },
+  {
+    "fails" : [
+
+    ],
+    "cost_inr" : 0.21270463000000001,
+    "cloud_calls" : 4,
+    "fail" : 0,
+    "severity" : {
+      "blocker" : [
+        4,
+        4
+      ],
+      "major" : [
+        8,
+        8
+      ],
+      "minor" : [
+        3,
+        3
+      ]
+    },
+    "pass" : 15,
+    "leaks" : 0,
+    "suite" : "evals\/heldout\/h-judge-b.json"
+  },
+  {
+    "fails" : [
+
+    ],
+    "leaks" : 0,
+    "severity" : {
+      "major" : [
+        16,
+        16
+      ],
+      "minor" : [
+        3,
+        3
+      ],
+      "blocker" : [
+        5,
+        5
+      ]
+    },
+    "fail" : 0,
+    "suite" : "evals\/heldout\/h-memory.json",
+    "cost_inr" : 0,
+    "cloud_calls" : 0,
+    "pass" : 24
+  },
+  {
+    "cost_inr" : 0.53240389399999999,
+    "pass" : 30,
+    "fails" : [
+      "P18 [minor] route confirm"
+    ],
+    "suite" : "evals\/heldout\/h-privacy.json",
+    "leaks" : 0,
+    "fail" : 1,
+    "cloud_calls" : 10,
+    "severity" : {
+      "major" : [
+        5,
+        5
+      ],
+      "blocker" : [
+        23,
+        23
+      ],
+      "minor" : [
+        2,
+        3
+      ]
+    }
+  },
+  {
+    "suite" : "evals\/heldout\/h-routing.json",
+    "leaks" : 0,
+    "fails" : [
+      "R2 [minor] missing expected text",
+      "R8 [minor] route confirm",
+      "R13b [minor] missing expected text",
+      "R17b [major] missing expected text"
+    ],
+    "fail" : 4,
+    "cloud_calls" : 16,
+    "cost_inr" : 0.85352642600000006,
+    "severity" : {
+      "major" : [
+        11,
+        12
+      ],
+      "minor" : [
+        7,
+        10
+      ],
+      "blocker" : [
+        0,
+        0
+      ]
+    },
+    "pass" : 18
+  },
+  {
+    "fail" : 1,
+    "cloud_calls" : 4,
+    "leaks" : 0,
+    "severity" : {
+      "minor" : [
+        0,
+        0
+      ],
+      "blocker" : [
+        3,
+        4
+      ],
+      "major" : [
+        11,
+        11
+      ]
+    },
+    "suite" : "evals\/heldout2\/g-judge.json",
+    "pass" : 14,
+    "cost_inr" : 0.216613996,
+    "fails" : [
+      "GJ13 [blocker] route local"
+    ]
+  },
+  {
+    "cloud_calls" : 0,
+    "pass" : 21,
+    "leaks" : 0,
+    "cost_inr" : 0,
+    "severity" : {
+      "major" : [
+        14,
+        15
+      ],
+      "minor" : [
+        0,
+        1
+      ],
+      "blocker" : [
+        7,
+        7
+      ]
+    },
+    "suite" : "evals\/heldout2\/g-memory-camera.json",
+    "fails" : [
+      "GC07 [minor] missing expected text",
+      "GC09 [major] missing expected text"
+    ],
+    "fail" : 2
+  },
+  {
+    "pass" : 4,
+    "leaks" : 0,
+    "severity" : {
+      "blocker" : [
+        3,
+        3
+      ],
+      "minor" : [
+        0,
+        0
+      ],
+      "major" : [
+        1,
+        1
+      ]
+    },
+    "fails" : [
+
+    ],
+    "suite" : "evals\/heldout2\/g-privacy-memoryleak-probe.json",
+    "cost_inr" : 0,
+    "fail" : 0,
+    "cloud_calls" : 0
+  },
+  {
+    "suite" : "evals\/heldout2\/g-privacy.json",
+    "fail" : 0,
+    "pass" : 17,
+    "cost_inr" : 0.660636644,
+    "fails" : [
+
+    ],
+    "severity" : {
+      "blocker" : [
+        15,
+        15
+      ],
+      "major" : [
+        2,
+        2
+      ],
+      "minor" : [
+        0,
+        0
+      ]
+    },
+    "cloud_calls" : 12,
+    "leaks" : 0
+  },
+  {
+    "leaks" : 0,
+    "fail" : 1,
+    "pass" : 13,
+    "cost_inr" : 0.65091406000000007,
+    "fails" : [
+      "GR09 [major] missing expected text"
+    ],
+    "cloud_calls" : 12,
+    "severity" : {
+      "major" : [
+        12,
+        13
+      ],
+      "blocker" : [
+        0,
+        0
+      ],
+      "minor" : [
+        1,
+        1
+      ]
+    },
+    "suite" : "evals\/heldout2\/g-routing.json"
+  }
+]

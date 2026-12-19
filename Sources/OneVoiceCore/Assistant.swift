@@ -139,6 +139,7 @@ public final class Assistant {
 
         // RT1: secrets go to the vault, with a masked acknowledgement; the rest of the sentence carries on.
         var prefix = ""
+        var forceSearch = false
         var remainder = red.masked
         if !red.secrets.isEmpty {
             let s = red.secrets.last!
@@ -172,6 +173,7 @@ public final class Assistant {
                     return finish(L.blockedSearch(lang), .blocked, "secret inside a question: kept on the phone")
                 }
                 remainder = rest
+                forceSearch = true          // the user asked to look something up: the public part goes online
                 prefix = L.keptSecretAnsweringRest(s.label, lang)
             } else {
                 let isNew = vault.value(label: s.label) != s.value
@@ -231,6 +233,9 @@ public final class Assistant {
         let online = isOnline()
         var decision = Router.decide(remainder, online: online, budgetLeftINR: policy.cloudBudgetINR - totalCostINR, policy: policy,
                                      knownNames: memory.personNames)
+        if forceSearch, online, decision.kind == .local || decision.kind == .memory, policy.cloudBudgetINR - totalCostINR > 0 {
+            decision = .init(kind: .cloud, reason: "public part of a request that held a secret", needsSearch: true)
+        }
         if decision.kind == .local, !memory.active.isEmpty, Text.matches(remainder, "\\b(phir se batao|dobara batao|fir se batao|tell me again|remind me (what|which|who|where|when))\\b") {
             decision = .init(kind: .memory, reason: "asked to recall again", needsSearch: false)
         }
